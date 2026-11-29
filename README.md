@@ -18,7 +18,7 @@ En tête de page, une synthèse de quelques lignes, rédigée chaque matin par I
 - chaque affirmation renvoie à sa source.
 
 ### Publications
-- **Sources** : PubMed, onze grandes revues d’anesthésie (via Crossref, dès leur mise en ligne) et preprints (Europe PMC), sur 1, 7, 14 ou 30 jours.
+- **Sources** : PubMed, onze grandes revues d’anesthésie (via Crossref, dès leur mise en ligne) et preprints (Europe PMC), sur 1, 7, 14 ou 30 jours, 6 mois ou 1 an (sur les longues périodes : recommandations, méta-analyses, revues systématiques et essais randomisés les plus pertinents).
 - **Thèmes** : techniques, ALR, pharmacologie, voies aériennes, SSPI, curarisation, hypotension, ambulatoire, douleur, périopératoire, pédiatrie, réanimation.
 - **Niveau de preuve** affiché en couleur (recommandation, méta-analyse, essai randomisé, observationnel, cas / avis) et **effectif** de l’étude.
 - **Filtres** : source, type d’étude, « Francophone », « Mes mots-clés » ; recherche plein texte.
@@ -39,8 +39,7 @@ Un petit robot anesthésiste, en bas à droite, répond à vos questions de prof
 Textes du **Journal officiel** (via l’API Légifrance) concernant l’exercice IADE et l’anesthésie, et actualités de la **SFAR**.
 
 ### Être prévenu
-- **Notification chaque matin** : nombre de nouvelles publications, dont recommandations et méta-analyses, et résultats sur vos mots-clés.
-- **E-mail du lundi** avec les 10 articles marquants de la semaine.
+- **Notification personnelle chaque matin** : nombre de nouvelles publications, dont recommandations et méta-analyses, et résultats sur **vos** mots-clés.
 - **Synchronisation** des articles À lire, notes et mots-clés entre iPhone et ordinateur.
 
 ---
@@ -51,8 +50,8 @@ Textes du **Journal officiel** (via l’API Légifrance) concernant l’exercice
 Hébergée sur GitHub Pages. Sur iPhone : ouvrir l’adresse du site dans **Safari** → *Partager* → **Sur l’écran d’accueil**.
 Toutes les fonctions de lecture, tri, traduction, notes et export marchent sans rien d’autre.
 
-### 2. Le serveur (gratuit, facultatif)
-Un petit serveur **Cloudflare Workers** (`serveur/worker.js`) active le point du jour, « L’essentiel », la réglementation, les notifications, l’e-mail hebdomadaire et la synchronisation. Chaque fonction s’active séparément.
+### 2. Le serveur (gratuit, déjà en place)
+Un petit serveur **Cloudflare Workers** (`serveur/worker.js`) active le point du jour, « L’essentiel », Morphée, la réglementation, les notifications et la synchronisation. **L’app y est reliée d’office : les utilisateurs n’ont rien à configurer.**
 
 ➡️ Pas à pas complet : **[GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md)**
 
@@ -61,7 +60,6 @@ Un petit serveur **Cloudflare Workers** (`serveur/worker.js`) active le point du
 | Point du jour, L’essentiel | IA gratuite de Cloudflare (Workers AI, modèle Gemma 4), sans clé |
 | Journal officiel | compte PISTE (gratuit) |
 | Notifications | clés générées par le serveur lui-même |
-| E-mail du lundi | compte Resend (gratuit) |
 | Synchronisation | stockage Cloudflare KV (gratuit) |
 
 ---
@@ -76,7 +74,7 @@ sw.js                 service worker : hors ligne et notifications
 manifest.json         installation sur l’écran d’accueil
 brief.jpg             illustration du point du jour (scialytique), dessinée pour l’app
 dose-*.png            icônes de l’app (écran d’accueil, notifications)
-serveur/worker.js     serveur facultatif (Cloudflare Worker)
+serveur/worker.js     serveur commun (Cloudflare Worker)
 serveur/wrangler.toml configuration pour un déploiement en ligne de commande
 GUIDE-DEPLOIEMENT.md  mise en ligne pas à pas
 LISEZMOI.md           notes techniques (données stockées, traductions)
@@ -84,7 +82,8 @@ LISEZMOI.md           notes techniques (données stockées, traductions)
 
 ## Sécurité
 - Politique de sécurité du contenu (CSP) : seul le code du site s’exécute, et l’app ne contacte que les services listés.
-- Serveur protégé par un code d’accès, comparé en temps constant, jamais transmis dans une adresse.
+- Serveur commun ouvert aux seuls utilisateurs de l’app (contrôle de l’origine), avec des limites par appareil et des plafonds quotidiens d’IA.
+- Administration protégée par un code, comparé en temps constant, jamais transmis dans une adresse.
 - Modifications du code : uniquement par le propriétaire du dépôt ; le serveur se redéploie depuis la branche `main`.
 
 ## Confidentialité

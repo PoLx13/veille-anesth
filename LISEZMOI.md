@@ -17,7 +17,7 @@ Application web installable sur iPhone (PWA) pour la veille bibliographique et r
 
 ## Fonctions
 **Sans serveur**
-- PubMed, grandes revues (Crossref) et preprints (Europe PMC), sur 7, 14 ou 30 jours.
+- PubMed, grandes revues (Crossref) et preprints (Europe PMC), sur 1, 7, 14 ou 30 jours, 6 mois ou 1 an.
 - Thèmes : techniques, ALR, pharmacologie, voies aériennes, SSPI, curarisation, hypotension, ambulatoire, douleur, périopératoire, pédiatrie, réanimation. Obstétrique, chirurgie cardiaque et neurochirurgie (non pratiquées) sont reléguées en bas du tri « Pertinents » et du point du jour.
 - Filtres : source, francophone (affiliation française ou revue française), mes mots-clés, type de publication, recherche (y compris dans les titres traduits).
 - Niveau de preuve (recommandation, méta-analyse, essai randomisé, observationnel, cas / avis) et effectif (n) repéré dans le résumé.
@@ -35,7 +35,7 @@ Application web installable sur iPhone (PWA) pour la veille bibliographique et r
 
 ## Données enregistrées sur l'appareil (localStorage)
 `veille4:<jours>` (dernière recherche, 6 h ; une seule période gardée), `veille:favs` (À lire, notes, statuts), `veille:seen` (badge Nouveau),
-`veille:brief` (point du jour), `veille:briefFold` (point du jour replié), `veille:tr` et `veille:trai` (traductions), `veille:ai` (synthèses IA), `veille:reg:<jours>` (réglementation, 3 h),
+`veille:brief` (point du jour), `veille:briefFold` (point du jour replié), `veille:tr` et `veille:trai` (traductions), `veille:ai` (synthèses IA), `veille:reg3:<jours>` (réglementation, 3 h),
 `veille:cfg` (réglages : mots-clés, clé NCBI, serveur, code de synchronisation), `veille:absLang`, `veille:localAt`.
 Sur iOS, Safari peut effacer ces données si l'app reste plusieurs semaines sans être ouverte. La synchronisation protège contre cette perte.
 

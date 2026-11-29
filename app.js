@@ -348,14 +348,21 @@ async function getJSON(url) {
 }
 
 /* ---------- Source 1 : PubMed ---------- */
+// Sur 6 mois ou 1 an, PubMed compte des milliers d'articles : on garde les études les plus solides
+// (recommandations, méta-analyses, revues systématiques, essais randomisés), classées par pertinence.
+const LONG_DAYS = 30;
+const STRONG = '("guideline"[pt] OR "practice guideline"[pt] OR "consensus development conference"[pt] OR "meta-analysis"[pt] OR ' +
+  '"systematic review"[pt] OR "randomized controlled trial"[pt])';
 async function fromPubMed(days) {
-  const s = await (await euPost('esearch.fcgi', { db: 'pubmed', retmode: 'json', sort: 'pub_date', retmax: String(RETMAX),
-    datetype: 'edat', reldate: String(days), term: PUBMED_TERM })).json();
+  const long = days > LONG_DAYS;
+  const s = await (await euPost('esearch.fcgi', { db: 'pubmed', retmode: 'json', sort: long ? 'relevance' : 'pub_date', retmax: String(RETMAX),
+    datetype: 'edat', reldate: String(days), term: long ? PUBMED_TERM + ' AND ' + STRONG : PUBMED_TERM })).json();
   const ids = (s.esearchresult && s.esearchresult.idlist) || [];
+  const total = +((s.esearchresult && s.esearchresult.count) || ids.length);
   if (!ids.length) return [];
   const r = await euPost('efetch.fcgi', { db: 'pubmed', retmode: 'xml', id: ids.join(',') });
   const doc = new DOMParser().parseFromString(await r.text(), 'text/xml');
-  return [...doc.querySelectorAll('PubmedArticle')].map(a => {
+  const list = [...doc.querySelectorAll('PubmedArticle')].map(a => {
     const t = sel => { const n = a.querySelector(sel); return n ? n.textContent.trim() : ''; };
     const pmid = t('MedlineCitation > PMID');
     const authors = [...a.querySelectorAll('AuthorList > Author')].map(x => {
@@ -379,6 +386,8 @@ async function fromPubMed(days) {
       ts, authors, abs, types, doi: doiN ? doiN.textContent : '', pmid, src: ['PubMed'], preprint: false, fr
     };
   }).filter(x => x.title);
+  list.total = total;
+  return list;
 }
 
 /* ---------- Source 2 : grandes revues via Crossref ---------- */
@@ -440,6 +449,7 @@ async function load(force) {
   const names = ['PubMed', 'Revues', 'Preprints'];
   const status = {};
   res.forEach((r, i) => { status[names[i]] = r.status === 'fulfilled' ? r.value.length : null; });
+  if (res[0].status === 'fulfilled' && res[0].value.total > res[0].value.length) status.PubMedTotal = res[0].value.total;
 
   if (res.every(r => r.status === 'rejected')) {
     let c = null;
@@ -480,8 +490,9 @@ async function load(force) {
 function updateRange() {
   const end = new Date(), start = new Date(Date.now() - state.days * 864e5);
   const f = d => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  const sameYear = start.getFullYear() === end.getFullYear();
   $('#range').textContent = state.days === 1 ? 'Dernières 24 heures · ' + f(end) + ' ' + end.getFullYear()
-    : 'Du ' + f(start) + ' au ' + f(end) + ' ' + end.getFullYear();
+    : 'Du ' + f(start) + (sameYear ? '' : ' ' + start.getFullYear()) + ' au ' + f(end) + ' ' + end.getFullYear();
   $('#mastDate').textContent = end.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 function showLoading() {
@@ -505,7 +516,9 @@ function renderTabs(base) {
 function renderStatus() {
   const lbl = { PubMed: 'PubMed', Revues: 'grandes revues', Preprints: 'preprints' };
   $('#srcStatus').textContent = 'Cette période : ' + Object.keys(lbl).map(k =>
-    lbl[k] + ' ' + (state.status[k] == null ? '(indisponible)' : state.status[k])).join(', ') + '.';
+    lbl[k] + ' ' + (state.status[k] == null ? '(indisponible)' : state.status[k]) +
+    (k === 'PubMed' && state.status.PubMedTotal ? ' (les plus pertinents sur ' + state.status.PubMedTotal.toLocaleString('fr-FR') + ')' : '')).join(', ') + '.' +
+    (state.days > LONG_DAYS ? ' Sur une longue période, PubMed est limité aux recommandations, méta-analyses, revues systématiques et essais randomisés.' : '');
 }
 let shown = [];
 const hasServer = () => /^https:\/\/[^\s/]+/.test(cfg.server || '');

@@ -183,7 +183,7 @@ async function getReg(env, days, force) {
   const errors = [], items = [], older = [];
   if (env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET) {
     try {
-      const jorf = await fromLegifrance(env, days);
+      const jorf = await fromLegifrance(env, days, null, days > 90 ? 60 : 20);
       items.push(...jorf);
       if (jorf.length < LATEST_PER_SOURCE) {
         const queries = list(env.REG_QUERIES, DEFAULT_REG_QUERIES).slice(0, 3);
@@ -648,7 +648,7 @@ async function route(req, env, url) {
     if (!(await allowed(req, env, p))) return json({ error: 'trop de demandes, réessayez dans une minute' }, 429);
     if (p === '/brief' && m === 'GET') return json(await buildBrief(env, false));
     if (p === '/reglementation' && m === 'GET') {
-      const days = Math.min(90, Math.max(1, Math.floor(+url.searchParams.get('days') || 30)));
+      const days = Math.min(365, Math.max(1, Math.floor(+url.searchParams.get('days') || 30)));
       return json(await getReg(env, days, false));
     }
     if (p === '/resume' && m === 'POST') return json({ summary: await aiResume(env, await readJSON(req, 20000)) });
@@ -671,7 +671,7 @@ async function route(req, env, url) {
   if (p === '/brief' && m === 'GET') return json(await buildBrief(env, false));
 
   if (p === '/reglementation' && m === 'GET') {
-    const days = Math.min(90, Math.max(1, Math.floor(+url.searchParams.get('days') || 30)));
+    const days = Math.min(365, Math.max(1, Math.floor(+url.searchParams.get('days') || 30)));
     return json(await getReg(env, days, url.searchParams.get('force') === '1'));
   }
   if (p === '/resume' && m === 'POST') return json({ summary: await aiResume(env, await readJSON(req, 20000)) });

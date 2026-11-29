@@ -3,7 +3,9 @@
 Deux parties, toutes deux gratuites :
 
 - **A. L'app** (GitHub Pages) : indispensable. Toutes les fonctions de tri, lecture, notes et export marchent avec elle seule.
-- **B. Le serveur** (Cloudflare Workers) : facultatif. Il active la réglementation, « L'essentiel », les notifications, l'e-mail hebdomadaire et la synchronisation.
+- **B. Le serveur** (Cloudflare Workers) : il active le point du jour, la réglementation, « L'essentiel », Morphée, les notifications et la synchronisation.
+
+**Pour les utilisateurs, il n'y a rien à configurer.** L'app est reliée d'office au serveur commun : il suffit de l'installer sur l'écran d'accueil. Ce guide ne concerne que l'administrateur.
 
 Comptez 15 minutes pour A et 30 minutes pour B (hors délais d'activation des comptes externes).
 
@@ -13,12 +15,13 @@ Comptez 15 minutes pour A et 30 minutes pour B (hors délais d'activation des co
 
 1. Créez un compte sur **github.com** si besoin.
 2. **New repository** → nom `veille-anesth` → *Public* → *Create repository*.
-3. *uploading an existing file* → déposez **tous les fichiers à la racine du zip** (`index.html`, `sw.js`, `manifest.json`, `hero.jpg`, les icônes). Le dossier `serveur/` n'est pas nécessaire ici. → *Commit changes*.
+3. *uploading an existing file* → déposez **tous les fichiers à la racine du zip** (`index.html`, `app.js`, `sw.js`, `manifest.json`, `logo-dose.jpg`, `logo-dose-m.jpg`, `brief.jpg`, les icônes `dose-*.png`). Le dossier `serveur/` n'est pas nécessaire ici. → *Commit changes*.
 4. **Settings → Pages** → *Source* : « Deploy from a branch », branche `main`, dossier `/ (root)` → *Save*.
 5. Au bout d'une à deux minutes, l'adresse s'affiche : `https://VOTRE-IDENTIFIANT.github.io/veille-anesth/`.
 6. Sur l'iPhone, ouvrez cette adresse dans **Safari**, puis *Partager → Sur l'écran d'accueil*.
 
-**Mettre à jour plus tard** : remplacez les fichiers sur GitHub (*Add file → Upload files*). Le numéro `VERSION` de `sw.js` change à chaque version que je vous fournis, ce qui force l'iPhone à se mettre à jour. Il suffit de fermer et rouvrir l'app.
+**Mettre à jour plus tard** : chaque envoi sur la branche `main` met l'app à jour en une à deux minutes. Le numéro `VERSION` de `sw.js` change à chaque version, ce qui force l'iPhone à se mettre à jour : il suffit de fermer et rouvrir l'app.
+Un changement d'icône d'écran d'accueil n'est pris en compte qu'en supprimant puis réinstallant l'app sur l'iPhone.
 
 ---
 
@@ -27,7 +30,8 @@ Comptez 15 minutes pour A et 30 minutes pour B (hors délais d'activation des co
 ### Installation réalisée pour ce dépôt (novembre 2026)
 - Worker **`veille-anesth`** : https://veille-anesth.asoulet-paul.workers.dev
 - Le Worker est **relié au dépôt GitHub** (Workers Builds, dossier racine `/serveur`) : chaque envoi sur `main` le redéploie automatiquement.
-- Stockage KV `veille-kv`, origine autorisée, modèle d'IA et tâches planifiées : définis dans `serveur/wrangler.toml`. Ne les modifiez pas dans le tableau de bord, car le prochain déploiement les écraserait.
+- Stockage KV `veille-kv`, origine autorisée, modèle d'IA, limites par appareil et tâche planifiée : définis dans `serveur/wrangler.toml`. Ne les modifiez pas dans le tableau de bord, car le prochain déploiement les écraserait.
+- L'adresse du serveur est inscrite dans l'app (`DEFAULT_SERVER`, au début de `app.js`). Si vous changez de serveur, modifiez cette ligne.
 - Les secrets (`APP_TOKEN`, puis les clés) se saisissent dans le tableau de bord : **Worker → Settings → Variables and Secrets → Add variable → Type : Secret**. Les déploiements les conservent.
 
 ### Pour refaire l'installation sur un autre compte
@@ -35,12 +39,14 @@ Comptez 15 minutes pour A et 30 minutes pour B (hors délais d'activation des co
 2. **Storage & databases → Workers KV → Create** → nom `veille-kv`, puis reportez son identifiant dans `serveur/wrangler.toml` (`kv_namespaces`).
 3. Adaptez `ALLOWED_ORIGIN` et `VAPID_SUBJECT` dans `wrangler.toml` à votre adresse GitHub Pages, puis envoyez sur GitHub.
 4. **Workers & Pages → Create → Connect GitHub** → autorisez l'application Cloudflare (sur ce seul dépôt), choisissez le dépôt, puis dans *Advanced settings* : **Path** `/serveur`. Désactivez les *Preview builds*, puis lancez **Deploy**.
-5. Ajoutez le secret **`APP_TOKEN`** : un code d'au moins 16 caractères. La page `/setup` signale un code trop court.
+5. Ajoutez le secret **`APP_TOKEN`** : c'est le **code d'administration**, d'au moins 16 caractères. La page `/setup` signale un code trop court. Les utilisateurs n'en ont pas besoin.
+6. Dans `app.js`, remplacez l'adresse de `DEFAULT_SERVER` par celle de votre Worker, puis envoyez sur GitHub.
 
 ### B5. Vérifier
-Ouvrez `https://veille-anesth.VOTRE-COMPTE.workers.dev/setup` et saisissez votre code d'accès dans le champ prévu. Le code n'est jamais mis dans l'adresse. La page indique ce qui est configuré et propose des boutons de test.
+Ouvrez `https://veille-anesth.VOTRE-COMPTE.workers.dev/setup` et saisissez votre code d'administration dans le champ prévu. Le code n'est jamais mis dans l'adresse. La page indique ce qui est configuré et propose des boutons de test.
 
-Puis, dans l'app : **roue dentée → Serveur de veille** → collez l'adresse du Worker et le code → **Tester la connexion**.
+Dans l'app, **roue dentée → Serveur de veille** doit afficher « Connecté au serveur DOSE ».
+Pour l'administrateur seulement : **Administration (facultatif)** → collez le code → **Tester la connexion**. Avec le code, l'app affiche l'état détaillé du serveur, et vos mots-clés servent aussi au classement du point du jour commun.
 
 ---
 
@@ -49,7 +55,8 @@ Puis, dans l'app : **roue dentée → Serveur de veille** → collez l'adresse d
 ### Notifications du matin
 1. Sur la page `/setup`, cliquez sur **« Générer des clés de notification »** : deux clés s'affichent. Ajoutez-les comme **secrets** : `VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY`.
 2. `VAPID_SUBJECT` est déjà défini dans `wrangler.toml` (adresse de l'app).
-3. Sur l'iPhone, ouvrez l'app **depuis l'icône de l'écran d'accueil** (c'est obligatoire sous iOS). Allez dans **Réglages → Notifications → Activer**, puis acceptez.
+3. Chaque utilisateur, sur son iPhone, ouvre l'app **depuis l'icône de l'écran d'accueil** (c'est obligatoire sous iOS), va dans **Réglages → Notifications → Activer**, puis accepte. Aucun code n'est demandé.
+   Les notifications sont **personnelles** : le message du matin ajoute le nombre de publications qui touchent les mots-clés de cet appareil. Quand l'utilisateur modifie ses mots-clés, son abonnement suit automatiquement.
 4. Test : bouton « Envoyer une notification maintenant » sur `/setup`.
    ⚠️ Chaque clic sur « Générer » produit une nouvelle paire : copiez les deux valeurs du même affichage.
 
@@ -57,10 +64,10 @@ Puis, dans l'app : **roue dentée → Serveur de veille** → collez l'adresse d
 Rien à faire : le serveur utilise **Workers AI**, l'IA intégrée à Cloudflare, via la liaison `AI` déclarée dans `serveur/wrangler.toml`.
 - **Modèle** : Gemma 4 (`@cf/google/gemma-4-26b-a4b-it`), disponible sur l'offre gratuite. Pour en changer, modifiez la variable `AI_MODEL` dans `wrangler.toml`.
 - **Gratuit** : le quota offert est de 10 000 « neurones » par jour. Une synthèse « L'essentiel » en consomme environ 20, le point du jour environ 60.
-- **Plafond** : `AI_DAILY_MAX` (150 synthèses « L'essentiel » par jour) protège le quota. Au-delà, ou si le quota est épuisé, l'app affiche « quota gratuit d'IA du jour atteint » et tout reprend le lendemain.
+- **Plafond** : `AI_DAILY_MAX` (150 synthèses « L'essentiel » par jour, tous utilisateurs confondus) protège le quota. Avec beaucoup d'utilisateurs, augmentez-le dans `wrangler.toml`, sans dépasser ce que permet le quota gratuit. Au-delà, ou si le quota est épuisé, l'app affiche « quota gratuit d'IA du jour atteint » et tout reprend le lendemain.
 - **Coût** : aucune carte bancaire. Sans l'offre payante de Cloudflare, rien ne peut jamais être facturé.
 - Chaque synthèse est mise en cache : relire un article ne consomme rien.
-- **Morphée** (discussion) utilise la même IA gratuite. Il est limité par `CHAT_DAILY_MAX` (200 questions par jour par défaut).
+- **Morphée** (discussion) utilise la même IA gratuite. Il est limité par `CHAT_DAILY_MAX` (200 questions par jour par défaut, tous utilisateurs confondus).
 - **Test** : lien « Régénérer le point du jour » sur `/setup`.
 
 ### Journal officiel (Légifrance)
@@ -80,14 +87,8 @@ Pour ajouter d'autres sources, créez la variable `RSS_FEEDS`. `filter` est facu
  {"name":"Autre site","url":"https://exemple.fr/feed/","filter":"IADE|infirmier anesthésiste"}]
 ```
 
-### E-mail du lundi
-1. Créez un compte gratuit sur **resend.com**, puis une clé API. Ajoutez-la comme secret `RESEND_API_KEY`.
-2. Ajoutez la variable `EMAIL_TO` = votre adresse. Sans domaine vérifié chez Resend, l'envoi ne fonctionne que vers l'adresse de votre compte Resend.
-3. Test : bouton « Envoyer l'e-mail hebdomadaire maintenant » sur `/setup`.
-   Les titres sont aussi traduits en français par l'IA gratuite.
-
 ### Synchronisation iPhone ↔ PC
-Dans l'app sur l'iPhone, allez dans **Réglages → Synchronisation → Générer un code**. Recopiez ce code sur le PC, avec la même adresse de serveur et le même code d'accès, puis touchez **Synchroniser maintenant**.
+Dans l'app sur l'iPhone, allez dans **Réglages → Synchronisation → Générer un code**. Recopiez ce code dans l'app sur le PC, puis touchez **Synchroniser maintenant**. Aucun autre réglage n'est nécessaire.
 Ensuite, chaque modification (articles À lire, notes, statuts, mots-clés) est envoyée automatiquement. À l'ouverture, l'app récupère la version la plus récente.
 
 ### Clé NCBI (PubMed)
@@ -96,7 +97,10 @@ Elle est facultative, mais utile si vous actualisez souvent. Créez-la sur ncbi.
 ---
 
 ## Sécurité
-- Le code d'accès (`APP_TOKEN`) protège tout ce qui coûte ou stocke : réglementation, IA, synchronisation et abonnements. Ne le partagez pas, et ne l'écrivez pas dans GitHub.
+- **Fonctions ouvertes à tous les utilisateurs de l'app**, sans code : point du jour, réglementation, « L'essentiel », Morphée, traduction, notifications et synchronisation. Le serveur les réserve à l'app publiée : une demande venue d'un autre site est refusée.
+- **Limites par appareil** (Rate Limiting de Cloudflare, gratuit) : 12 demandes d'IA et 60 demandes au total par minute. Les plafonds quotidiens `AI_DAILY_MAX` et `CHAT_DAILY_MAX` protègent en plus le quota gratuit d'IA.
+- **Le code d'administration (`APP_TOKEN`)** protège la page `/setup` (tests, envoi de notifications, clés), l'état du serveur, l'actualisation forcée de la réglementation et les mots-clés communs du point du jour. Ne le partagez pas, et ne l'écrivez pas dans GitHub.
+- Limite : un script hors navigateur peut imiter l'app. Les limites par appareil et les plafonds quotidiens bornent alors l'usage du quota gratuit.
 - Les clés (PISTE, Resend, VAPID) restent sur le serveur, en **secrets** : l'app ne les voit jamais.
 - Le code de synchronisation sert d'identifiant à vos données : choisissez celui que génère l'app plutôt qu'un mot simple.
 
@@ -106,6 +110,6 @@ Le fichier `serveur/wrangler.toml` est prêt à l'emploi :
 npm install -g wrangler
 wrangler login
 wrangler kv namespace create KV        # reportez l'id dans wrangler.toml
-wrangler secret put APP_TOKEN          # puis les autres secrets
+wrangler secret put APP_TOKEN          # code d'administration, puis les autres secrets
 wrangler deploy
 ```
