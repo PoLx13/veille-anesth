@@ -248,16 +248,21 @@ async function translateMany(texts, kind) {
   const list = texts.map(t => (t || '').trim());
   const todo = [...new Set(list.filter(t => t && !trDone(hash(t))))];
   if (todo.length && aiOk()) {
-    const size = kind === 'title' ? 25 : 12;
-    for (let i = 0; i < todo.length; i += size) {
-      const part = todo.slice(i, i + size);
-      try {
-        const fr = await viaServer(part, kind);
-        part.forEach((t, j) => { if (fr[j]) { const h = hash(t); trCache.set(h, fr[j]); trAI.add(h); } });
-        trSave();
-      } catch (e) { if (/quota|injoignable|non configuré|accès/i.test(e.message)) { aiOff(); break; } }
-      if (kind === 'title') paintTitles(false);
-    }
+    const size = kind === 'title' ? 25 : 12, parts = [];
+    for (let i = 0; i < todo.length; i += size) parts.push(todo.slice(i, i + size));
+    // 3 paquets traduits en parallèle.
+    const worker = async () => {
+      while (parts.length && aiOk()) {
+        const part = parts.shift();
+        try {
+          const fr = await viaServer(part, kind);
+          part.forEach((t, j) => { if (fr[j]) { const h = hash(t); trCache.set(h, fr[j]); trAI.add(h); } });
+          trSave();
+        } catch (e) { if (/quota|injoignable|non configuré|accès/i.test(e.message)) aiOff(); }
+        if (kind === 'title') paintTitles(false);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
   }
   const rest = todo.filter(t => !trCache.has(hash(t)));
   if (rest.length && kind === 'title' && googleOk()) {
