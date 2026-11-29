@@ -24,28 +24,18 @@ Comptez 15 minutes pour A et 30 minutes pour B (hors délais d'activation des co
 
 ## B. Installer le serveur (Cloudflare Workers)
 
-### B1. Créer le Worker
+### Installation réalisée pour ce dépôt (novembre 2026)
+- Worker **`veille-anesth`** : https://veille-anesth.asoulet-paul.workers.dev
+- Le Worker est **relié au dépôt GitHub** (Workers Builds, dossier racine `/serveur`) : chaque envoi sur `main` le redéploie automatiquement.
+- Stockage KV `veille-kv`, origine autorisée, modèle d'IA et tâches planifiées : définis dans `serveur/wrangler.toml`. Ne les modifiez pas dans le tableau de bord, car le prochain déploiement les écraserait.
+- Les secrets (`APP_TOKEN`, puis les clés) se saisissent dans le tableau de bord : **Worker → Settings → Variables and Secrets → Add variable → Type : Secret**. Les déploiements les conservent.
+
+### Pour refaire l'installation sur un autre compte
 1. Créez un compte gratuit sur **dash.cloudflare.com**.
-2. **Workers & Pages → Create → Create Worker** → nom `veille-anesth` → *Deploy*.
-3. *Edit code* → effacez le contenu → collez **tout** `serveur/worker.js` → *Deploy*.
-4. Notez l'adresse : `https://veille-anesth.VOTRE-COMPTE.workers.dev`.
-
-### B2. Le stockage (KV)
-1. **Storage & Databases → KV → Create** → nom `veille-kv`.
-2. Revenez au Worker → **Settings → Bindings → Add → KV namespace** : nom de variable **`KV`**, espace `veille-kv` → *Deploy*.
-
-### B3. Le code d'accès et l'origine
-Worker → **Settings → Variables and Secrets → Add** :
-
-| Nom | Type | Valeur |
-|---|---|---|
-| `APP_TOKEN` | **Secret** | un code long et aléatoire (au moins 20 caractères), à garder pour vous |
-| `ALLOWED_ORIGIN` | Texte | `https://VOTRE-IDENTIFIANT.github.io` (sans `/veille-anesth`) |
-
-### B4. Les tâches planifiées
-Worker → **Settings → Triggers** (parfois intitulé *Trigger Events*) → **Cron Triggers** : ajoutez **deux** déclencheurs. Les intitulés du tableau de bord Cloudflare peuvent varier légèrement.
-- `30 6 * * *` : message du matin. L'heure est en UTC, soit 7 h 30 à Paris en hiver et 8 h 30 en été.
-- `0 7 * * 1` : e-mail du lundi.
+2. **Storage & databases → Workers KV → Create** → nom `veille-kv`, puis reportez son identifiant dans `serveur/wrangler.toml` (`kv_namespaces`).
+3. Adaptez `ALLOWED_ORIGIN` et `VAPID_SUBJECT` dans `wrangler.toml` à votre adresse GitHub Pages, puis envoyez sur GitHub.
+4. **Workers & Pages → Create → Connect GitHub** → autorisez l'application Cloudflare (sur ce seul dépôt), choisissez le dépôt, puis dans *Advanced settings* : **Path** `/serveur`. Désactivez les *Preview builds*, puis lancez **Deploy**.
+5. Ajoutez le secret **`APP_TOKEN`** : un code long, au moins 20 caractères, à garder pour vous.
 
 ### B5. Vérifier
 Ouvrez `https://veille-anesth.VOTRE-COMPTE.workers.dev/setup?token=VOTRE_APP_TOKEN`. La page indique ce qui est configuré et propose des boutons de test.
@@ -58,7 +48,7 @@ Puis, dans l'app : **roue dentée → Serveur de veille** → collez l'adresse d
 
 ### Notifications du matin
 1. La page `/setup` affiche **deux clés générées pour vous**. Ajoutez-les comme **secrets** : `VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY`.
-2. Ajoutez la variable texte `VAPID_SUBJECT` = `mailto:votre.adresse@exemple.fr`.
+2. `VAPID_SUBJECT` est déjà défini dans `wrangler.toml` (adresse de l'app).
 3. Sur l'iPhone, ouvrez l'app **depuis l'icône de l'écran d'accueil** (c'est obligatoire sous iOS). Allez dans **Réglages → Notifications → Activer**, puis acceptez.
 4. Test : bouton « Envoyer une notification maintenant » sur `/setup`.
 
