@@ -813,6 +813,35 @@ document.querySelectorAll('.sheet').forEach(sh => sh.addEventListener('click', e
   if (e.target === sh || e.target.closest('[data-close]')) closeSheet(sh);
 }));
 
+/* ---------- Affichage : thème et taille du texte ---------- */
+const FS_LABEL = { '1': 'Taille normale', '1.15': 'Grande', '1.3': 'Très grande', '1.5': 'Maximale' };
+let look = store.get('veille:look', {});
+function applyLook() {
+  const r = document.documentElement, th = look.theme || 'auto', fs = String(look.fs || 1);
+  if (th === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', th);
+  if (fs === '1') r.style.removeProperty('--fs'); else r.style.setProperty('--fs', fs);
+  // Barre d'état iOS assortie au thème choisi
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  metas.forEach(m => {
+    if (!m.dataset.orig) m.dataset.orig = m.getAttribute('media') || '';
+    if (th === 'auto') m.setAttribute('media', m.dataset.orig);
+    else m.setAttribute('media', m.dataset.orig.includes(th) ? 'all' : 'not all');
+  });
+  $('#themeSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeV === th));
+  $('#fsSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.fs === fs));
+  $('#fsLabel').textContent = FS_LABEL[fs] || '';
+}
+$('#themeSeg').addEventListener('click', e => {
+  const b = e.target.closest('button[data-theme-v]'); if (!b) return;
+  look.theme = b.dataset.themeV; store.set('veille:look', look); applyLook();
+});
+$('#fsSeg').addEventListener('click', e => {
+  const b = e.target.closest('button[data-fs]'); if (!b) return;
+  look.fs = +b.dataset.fs; store.set('veille:look', look); applyLook();
+  if (typeof updateNav === 'function') updateNav();
+});
+applyLook();
+
 /* ---------- Réglages ---------- */
 function drawKw() {
   $('#kwList').innerHTML = cfg.keywords.length
