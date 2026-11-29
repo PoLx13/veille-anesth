@@ -17,7 +17,7 @@ En tête de page, une synthèse de quelques lignes, rédigée chaque matin par I
 
 ### Publications
 - **Sources** : PubMed, onze grandes revues d’anesthésie (via Crossref, dès leur mise en ligne) et preprints (Europe PMC), sur 7, 14 ou 30 jours.
-- **Thèmes** : techniques, pharmacologie, voies aériennes, SSPI, ambulatoire, curarisation, hypotension, pédiatrie, obstétrique, douleur, périopératoire, réanimation.
+- **Thèmes** : techniques, ALR, pharmacologie, voies aériennes, SSPI, curarisation, hypotension, ambulatoire, douleur, périopératoire, pédiatrie, réanimation.
 - **Niveau de preuve** affiché en couleur (recommandation, méta-analyse, essai randomisé, observationnel, cas / avis) et **effectif** de l’étude.
 - **Filtres** : source, type d’étude, « Francophone », « Mes mots-clés » ; recherche plein texte.
 - **Tri « Pertinents »** : recommandations et essais des grandes revues sur vos mots-clés en premier.

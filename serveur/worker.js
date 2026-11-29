@@ -43,6 +43,8 @@ const PUBMED_TERM = '(' + Q_MAJR.concat(Q_TITLE, Q_JOURNALS).join(' OR ') + ') A
 const HIGH_EVIDENCE = '("guideline"[pt] OR "practice guideline"[pt] OR "consensus development conference"[pt] OR "meta-analysis"[pt])';
 const MAJOR = /^(Anesthesiology|Br J Anaesth|Anesth Analg|Anaesthesia|Reg Anesth Pain Med|Can J Anaesth|Eur J Anaesthesiol|Anaesth Crit Care Pain Med|JAMA|N Engl J Med|Lancet|BMJ)\b/i;
 const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
+// Spécialités non pratiquées dans notre bloc : reléguées dans les sélections (point du jour, e-mail).
+const NOT_OUR_PRACTICE = /obstetric|cesarean|caesarean|labou?r (analgesia|epidural)|parturient|pregnan|postpartum|peripartum|cardiac surgery|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|surgery)|\btavi\b|\btavr\b|cardiothoracic|neurosurg|craniotomy|intracranial|subarachnoid ha?emorrhage|aneurysmal|spine surgery|spinal fusion|Obstet Anesth|Cardiothorac Vasc Anesth|Neurosurg Anesthesiol/i;
 
 const DEFAULT_FEEDS = [{ name: 'SFAR', url: 'https://sfar.org/feed/' }];
 const DEFAULT_REG_QUERIES = ['infirmier anesthésiste', 'infirmiers anesthésistes', 'anesthésie-réanimation',
@@ -306,7 +308,8 @@ async function topPubmed(env, days, n) {
   return (res.uids || []).map(id => {
     const x = res[id] || {}, pt = (x.pubtype || []).join('|');
     const score = (/Guideline|Consensus/i.test(pt) ? 50 : /Meta-Analysis/i.test(pt) ? 40 : /Randomized Controlled Trial/i.test(pt) ? 30 : /Systematic Review/i.test(pt) ? 20 : 0) +
-      (MAJOR.test(x.source || '') ? 15 : 0) + (kwRe && kwRe.test(x.title || '') ? 25 : 0);
+      (MAJOR.test(x.source || '') ? 15 : 0) + (kwRe && kwRe.test(x.title || '') ? 25 : 0) +
+      (NOT_OUR_PRACTICE.test((x.title || '') + ' ' + (x.source || '')) ? -60 : 0);
     const label = /Guideline|Consensus/i.test(pt) ? 'Recommandation' : /Meta-Analysis/i.test(pt) ? 'Méta-analyse' : /Randomized Controlled Trial/i.test(pt) ? 'Essai randomisé' : /Review/i.test(pt) ? 'Revue' : '';
     return { id, title: strip(x.title).replace(/\.$/, ''), journal: x.source || '', date: x.pubdate || '', score, label };
   }).filter(x => x.title).sort((a, b) => b.score - a.score).slice(0, n);
@@ -332,6 +335,7 @@ Choisis les 2 ou 3 éléments les plus marquants pour la pratique (études solid
 {"resume": "2 ou 3 phrases courtes, en français, sur ce qui est nouveau, en citant les numéros des documents entre crochets, ex. [2]",
  "bloc": "1 ou 2 phrases : ce que cela peut changer concrètement pour nous au bloc ou en SSPI. Si rien ne change la pratique, dis-le simplement.",
  "refs": [numéros des documents cités]}
+Notre bloc ne pratique ni l'obstétrique, ni la chirurgie cardiaque, ni la neurochirurgie : ne retiens un document de ces domaines que si son enseignement est clairement transposable à notre pratique (chirurgie programmée et ambulatoire, ALR, SSPI).
 Règles : au total 5 phrases au maximum ; n'utilise que les informations des documents fournis, sans rien inventer ; reste prudent (une seule étude ne change pas une recommandation) ; pas de Markdown.`;
 async function buildBrief(env, force) {
   const day = parisDay(), key = 'brief:' + day;

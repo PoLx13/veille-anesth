@@ -495,26 +495,30 @@ const PPR_TERM = ['anesthe*', 'anaesthe*', '"nerve block"', '"plane block"', 'ne
 
 /* ---------- Thèmes ---------- */
 const TOPICS = [
-  ['tech', 'Techniques', /nerve block|regional an|neuraxial|spinal|epidural|intubat|laryngoscop|airway|ultrasound|catheter|erector spinae|total intravenous|\btiva\b|depth of anesth|bispectral|\bblock\b|monitoring/i],
-  ['pharma', 'Pharmacologie', /propofol|sevoflurane|desflurane|isoflurane|remimazolam|dexmedetomidine|ketamine|sugammadex|neostigmine|rocuronium|etomidate|midazolam|opioid|fentanyl|remifentanil|sufentanil|lidocaine|bupivacaine|ropivacaine|pharmacokinet|pharmacodynam|nitrous|xenon|neuromuscular|vasopressor|norepinephrine|phenylephrine|tranexamic|dexamethasone/i],
-  ['pedia', 'Pédiatrie', /pediatric|paediatric|children|\bchild\b|infant|neonat|newborn|adolescen/i],
-  ['obst', 'Obstétrique', /obstetric|cesarean|caesarean|labou?r analgesia|parturient|pregnan|postpartum|labou?r epidural/i],
-  ['pain', 'Douleur', /\bpain|analges|nocicept|multimodal|opioid-sparing/i],
-  ['periop', 'Périopératoire', /perioperative|postoperative|preoperative|delirium|cognitive|\bponv\b|nausea|vomiting|enhanced recovery|\beras\b|frailty|hypotension|fluid|transfusion|hemodynamic|haemodynamic|cardiac surgery|surgical/i],
-  ['airway', 'Voies aériennes', /airway|intubat|extubat|laryngoscop|videolaryngoscop|supraglottic|laryngeal mask|tracheal tube|difficult mask|preoxygen|apn(o|e)ic oxygenation|high-flow nasal/i],
-  ['sspi', 'SSPI', /post-?anesthesia care|post-?anaesthesia care|\bpacu\b|recovery room|emergence|extubat|residual (neuromuscular|paralysis|blockade)|shivering|postoperative nausea|\bponv\b|early recovery/i],
-  ['ambu', 'Ambulatoire', /ambulatory|day[- ]case|day surgery|outpatient|same-day discharge|office-based/i],
+  ['tech', 'Techniques', /intubat|laryngoscop|airway|ultrasound|catheter|total intravenous|\btiva\b|target-controlled|depth of an(a)?esth|bispectral|\bbis\b|processed eeg|monitoring|ventilat|oxygenation|warming|hypothermia/i],
+  ['alr', 'ALR', /regional an(a)?esth|locoregional|nerve block|plane block|\bblocks?\b|erector spinae|transversus abdominis|\btap\b|fascia iliaca|pericapsular|\bpeng\b|adductor canal|interscalene|supraclavicular|infraclavicular|axillary|sciatic|popliteal|femoral nerve|genicular|ipack|serratus|pectoral|paravertebral|quadratus lumborum|neuraxial|spinal an(a)?esth|subarachnoid|intrathecal|epidural|caudal|local an(a)?esthetic|ropivacaine|bupivacaine|levobupivacaine|prilocaine|chloroprocaine|lidocaine|\blast\b|systemic toxicity|perineural|dexamethasone adjuvant|ultrasound-guided/i],
+  ['pharma', 'Pharmacologie', /propofol|sevoflurane|desflurane|isoflurane|remimazolam|ciprofol|cipepofol|dexmedetomidine|ketamine|esketamine|sugammadex|neostigmine|rocuronium|etomidate|midazolam|opioid|fentanyl|remifentanil|sufentanil|pharmacokinet|pharmacodynam|nitrous|xenon|neuromuscular|vasopressor|norepinephrine|phenylephrine|tranexamic|dexamethasone/i],
+  ['airway', 'Voies aériennes', /airway|intubat|extubat|laryngoscop|videolaryngoscop|supraglottic|laryngeal mask|i-gel|tracheal tube|difficult mask|preoxygen|apn(o|e)ic oxygenation|high-flow nasal/i],
+  ['sspi', 'SSPI', /post-?an(a)?esthesia care|\bpacu\b|recovery room|emergence|extubat|residual (neuromuscular|paralysis|blockade)|shivering|postoperative nausea|\bponv\b|early recovery|quality of recovery/i],
   ['curare', 'Curarisation', /neuromuscular|sugammadex|neostigmine|rocuronium|cisatracurium|succinylcholine|suxamethonium|train-of-four|\btof\b|residual paralysis/i],
   ['hypo', 'Hypotension', /hypotension|vasopressor|norepinephrine|noradrenaline|phenylephrine|ephedrine|mean arterial pressure|blood pressure management|hypotension prediction/i],
+  ['ambu', 'Ambulatoire', /ambulatory|day[- ]case|day surgery|outpatient|same-day discharge|office-based/i],
+  ['pain', 'Douleur', /\bpain|analges|nocicept|multimodal|opioid-sparing|opioid-free/i],
+  ['periop', 'Périopératoire', /perioperative|postoperative|preoperative|delirium|cognitive|\bponv\b|nausea|vomiting|enhanced recovery|\beras\b|frailty|fluid|transfusion|hemodynamic|haemodynamic|surgical/i],
+  ['pedia', 'Pédiatrie', /pediatric|paediatric|children|\bchild\b|infant|neonat|newborn|adolescen/i],
   ['icu', 'Réanimation', /intensive care|\bicu\b|critically ill|sepsis|\bards\b|cardiac arrest|resuscitation|mechanical ventilation|\bshock\b/i]
 ];
+/* Spécialités non pratiquées dans notre bloc : pas d'onglet, et reléguées en bas du tri « Pertinents ».
+   Modifier cette expression pour changer la liste. */
+const NOT_OUR_PRACTICE = /obstetric|cesarean|caesarean|labou?r (analgesia|epidural)|parturient|pregnan|postpartum|peripartum|cardiac surgery|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|surgery)|\btavi\b|\btavr\b|cardiothoracic|neurosurg|craniotomy|intracranial|subarachnoid ha?emorrhage|aneurysmal|spine surgery|spinal fusion/i;
+const notOurs = it => NOT_OUR_PRACTICE.test(it.title + ' ' + it.journal) || /Obstet Anesth|Cardiothorac Vasc Anesth|Neurosurg Anesthesiol/i.test(it.journal);
 const TOPIC_LABEL = Object.fromEntries(TOPICS.map(t => [t[0], t[1]]));
 TOPIC_LABEL.other = 'Autres';
 
 function topicsOf(it) {
   const hay = it.title + ' ' + it.abs.map(a => a.text).join(' ') + ' ' + it.journal;
   const out = TOPICS.filter(t => t[2].test(hay)).map(t => t[0]);
-  if (/pediatric anesth/i.test(it.journal) && !out.includes('pedia')) out.push('pedia');
+  if (/pediatric anesth|paediatr anaesth/i.test(it.journal) && !out.includes('pedia')) out.push('pedia');
   return out.length ? out : ['other'];
 }
 function kindOf(it) {
@@ -573,7 +577,8 @@ function watchHits(it) {
 const isFr = it => !!it.fr || FR_JOURNALS.test(it.journal);
 function scoreOf(it) {
   const lv = it._lv ? { g: 50, 1: 40, 2: 30, 3: 10, 4: -10 }[it._lv.c] : 0;
-  return lv + (MAJOR.test(it.journal) ? 15 : 0) + it._kw.length * 25 + (isNew(it) ? 5 : 0) + (it._n >= 1000 ? 5 : 0) + (it.preprint ? -5 : 0);
+  return lv + (MAJOR.test(it.journal) ? 15 : 0) + it._kw.length * 25 + (isNew(it) ? 5 : 0) + (it._n >= 1000 ? 5 : 0) + (it.preprint ? -5 : 0) +
+    (notOurs(it) ? -60 : 0);
 }
 const fmtN = n => n.toLocaleString('fr-FR');
 

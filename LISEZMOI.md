@@ -17,7 +17,7 @@ Application web installable sur iPhone (PWA) pour la veille bibliographique et r
 ## Fonctions
 **Sans serveur**
 - PubMed, grandes revues (Crossref) et preprints (Europe PMC), sur 7, 14 ou 30 jours.
-- Thèmes : techniques, pharmacologie, pédiatrie, obstétrique, douleur, périopératoire, voies aériennes, SSPI, ambulatoire, curarisation, hypotension, réanimation.
+- Thèmes : techniques, ALR, pharmacologie, voies aériennes, SSPI, curarisation, hypotension, ambulatoire, douleur, périopératoire, pédiatrie, réanimation. Obstétrique, chirurgie cardiaque et neurochirurgie (non pratiquées) sont reléguées en bas du tri « Pertinents » et du point du jour.
 - Filtres : source, francophone (affiliation française ou revue française), mes mots-clés, type de publication, recherche (y compris dans les titres traduits).
 - Niveau de preuve (recommandation, méta-analyse, essai randomisé, observationnel, cas / avis) et effectif (n) repéré dans le résumé.
 - Tri « Récents » ou « Pertinents » (niveau de preuve, grande revue, mots-clés, nouveauté).
