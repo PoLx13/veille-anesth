@@ -321,7 +321,8 @@ async function weeklyTop(env) { return topPubmed(env, 7, 10); }
 async function topPubmed(env, days, n) {
   const kws = env.KV ? (await env.KV.get('keywords', 'json')) || [] : [];
   const s = await (await euPost(env, 'esearch.fcgi', { db: 'pubmed', retmode: 'json', retmax: '200', sort: 'relevance', datetype: 'edat', reldate: String(days), term: PUBMED_TERM })).json();
-  const ids = (s.esearchresult && s.esearchresult.idlist) || [];
+  if (!s.esearchresult) throw new Error('PubMed : réponse inattendue');
+  const ids = s.esearchresult.idlist || [];
   if (!ids.length) return [];
   const sum = await (await fetch(eu(env, 'esummary.fcgi?db=pubmed&retmode=json&id=' + ids.join(',')))).json();
   const res = sum.result || {};
@@ -371,7 +372,7 @@ async function buildBrief(env, force) {
     .concat(reg.map(r => ({ title: r.title, journal: r.source, label: r.nature || 'Réglementation', url: r.url, text: r.summary || '' })));
   if (!docs.length) {
     const empty = { date: day, resume: 'Pas de nouveauté marquante indexée ces derniers jours.', bloc: '', refs: [], at: Date.now() };
-    if (env.KV) await env.KV.put(key, JSON.stringify(empty), { expirationTtl: 3 * 86400 });
+    if (env.KV) await env.KV.put(key, JSON.stringify(empty), { expirationTtl: 3600 });
     return empty;
   }
   const user = docs.map((d, i) => '[' + (i + 1) + '] ' + d.label + ' · ' + d.journal + '\nTitre : ' + d.title + (d.text ? '\nRésumé : ' + d.text : '')).join('\n\n');
