@@ -444,26 +444,50 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 "use strict";
 
 /* ---------- Configuration des sources ---------- */
-const TOPIC = [
-  '"Anesthesia"[MeSH Terms]', '"Anesthetics"[MeSH Terms]', '"Anesthesiology"[MeSH Terms]',
-  'anesthesia[tiab]', 'anaesthesia[tiab]', 'anesthetic*[tiab]', 'anaesthetic*[tiab]',
-  'anesthesiology[tiab]', 'anaesthesiology[tiab]', '"nerve block"[tiab]', '"regional anesthesia"[tiab]',
-  '"neuraxial"[tiab]', 'sedation[tiab]', 'propofol[tiab]', 'sevoflurane[tiab]', 'desflurane[tiab]',
-  'remimazolam[tiab]', 'dexmedetomidine[tiab]', 'ketamine[tiab]', 'sugammadex[tiab]',
-  'rocuronium[tiab]', '"neuromuscular blockade"[tiab]', '"postoperative delirium"[tiab]',
-  '"airway management"[tiab]', '"intubation"[tiab]', '"perioperative"[ti]'
-].join(' OR ');
-const PUBMED_TERM = '(' + TOPIC + ') AND (hasabstract OR "journal article"[pt]) NOT (animals[MeSH Terms] NOT humans[MeSH Terms])';
+/* Requête PubMed centrée sur l'anesthésie :
+   sujet principal (MeSH « Majr ») OU mot du titre OU revue d'anesthésie,
+   sans errata, commentaires ni études animales. Envoyée en POST (trop longue pour une URL). */
+const Q_MAJR = ['Anesthesia', 'Anesthesiology', 'Anesthesia, Conduction', 'Anesthesia, General', 'Anesthesia, Spinal', 'Anesthesia, Epidural',
+  'Anesthesia, Obstetrical', 'Anesthesia, Intravenous', 'Anesthesia, Inhalation', 'Anesthetics, Intravenous', 'Anesthetics, Inhalation',
+  'Nerve Block', 'Neuromuscular Blockade', 'Neuromuscular Blocking Agents', 'Airway Management', 'Laryngoscopy', 'Conscious Sedation',
+  'Deep Sedation', 'Anesthesia Recovery Period', 'Delayed Emergence from Anesthesia', 'Emergence Delirium', 'Postoperative Nausea and Vomiting',
+  'Pain, Postoperative', 'Malignant Hyperthermia', 'Intraoperative Complications', 'Monitoring, Intraoperative'].map(t => '"' + t + '"[Majr]');
+const Q_TITLE = ['anesthe*', 'anaesthe*', '"nerve block*"', '"plane block*"', 'neuraxial', '"epidural analges*"', '"epidural catheter*"',
+  '"labor epidural"', '"labour epidural"', '"combined spinal-epidural"', '"dural puncture epidural"', '"spinal block*"', 'intubation', 'extubation',
+  'laryngoscop*', 'videolaryngoscop*', '"airway management"', '"supraglottic airway"', 'propofol', 'sevoflurane', 'desflurane', 'remimazolam',
+  'dexmedetomidine', 'sugammadex', 'rocuronium', 'neostigmine', '"neuromuscular block*"', '"postoperative delirium"', '"postoperative nausea"',
+  'pacu', '"post-anesthesia care"', '"postanesthesia care"', '"intraoperative hypotension"', '"procedural sedation"'].map(t => t + '[ti]');
+const Q_JOURNALS = ['Anesthesiology', 'Br J Anaesth', 'Anesth Analg', 'Anaesthesia', 'Reg Anesth Pain Med', 'Can J Anaesth', 'Eur J Anaesthesiol',
+  'Anaesth Crit Care Pain Med', 'Paediatr Anaesth', 'J Clin Anesth', 'Acta Anaesthesiol Scand', 'BMC Anesthesiol', 'Minerva Anestesiol', 'J Anesth',
+  'Korean J Anesthesiol', 'Anaesth Intensive Care', 'Int J Obstet Anesth', 'J Neurosurg Anesthesiol', 'J Cardiothorac Vasc Anesth',
+  'Curr Opin Anaesthesiol', 'Anesthesiol Clin', 'Anaesthesiologie', 'Braz J Anesthesiol', 'BJA Open', 'AANA J', 'Anaesth Rep',
+  'Turk J Anaesthesiol Reanim'].map(t => '"' + t + '"[ta]');
+const Q_ANIMALS = ['dog', 'dogs', 'cat', 'cats', 'horse*', 'mice', 'mouse', 'rat', 'rats', 'murine', 'canine', 'feline', 'equine', 'porcine', 'swine',
+  'piglet*', 'sheep', 'rabbit*', 'zebrafish'].map(t => t + '[ti]').concat(['Animals (Basel)', 'Vet Sci', 'J Vet Med Sci', 'Vet Anaesth Analg', 'Front Vet Sci'].map(t => '"' + t + '"[ta]'));
+const PUBMED_TERM = '(' + Q_MAJR.concat(Q_TITLE, Q_JOURNALS).join(' OR ') + ') AND hasabstract' +
+  ' NOT ("published erratum"[pt] OR comment[pt] OR "retraction of publication"[pt])' +
+  ' NOT (animals[mh] NOT humans[mh])' +
+  ' NOT ("in vitro techniques"[mh] OR "drug design"[mh] OR "chemistry, pharmaceutical"[mh])' +
+  ' NOT (' + Q_ANIMALS.join(' OR ') + ')';
 const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
 const RETMAX = 150;
 const eu = path => EUTILS + path + '&tool=veille_anesth' + (cfg.ncbiKey ? '&api_key=' + encodeURIComponent(cfg.ncbiKey) : '');
+// Requête envoyée dans le corps (POST) : la requête complète dépasse la longueur admise dans une URL.
+async function euPost(path, params) {
+  const body = new URLSearchParams(Object.assign({ tool: 'veille_anesth' }, cfg.ncbiKey ? { api_key: cfg.ncbiKey } : {}, params));
+  const r = await fetch(EUTILS + path, { method: 'POST', body });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r;
+}
 const FR_JOURNALS = /Anaesth Crit Care Pain Med|Anaesthesia,? Critical Care (&|and) Pain|Ann Fr Anesth|Prat Anesth|Anesth Reanim|Rev Infirm|Soins/i;
 const MAJOR = /^(Anesthesiology|Br J Anaesth|British Journal of Anaesthesia|Anesth Analg|Anesthesia (&|and) Analgesia|Anaesthesia|Reg Anesth Pain Med|Regional Anesthesia|Can J Anaesth|Canadian Journal of Anesthesia|Eur J Anaesthesiol|European Journal of Anaesthesiology|Anaesth Crit Care Pain Med|Anaesthesia Critical Care|JAMA|N Engl J Med|Lancet|BMJ)/i;
 
 const ISSNS = ['0003-3022','1528-1175','0007-0912','1471-6771','0003-2999','1526-7598','0003-2409','1365-2044',
   '1098-7339','1532-8651','0832-610X','1496-8975','0265-0215','1365-2346','2352-5568','1155-5645','1460-9592',
   '0952-8180','1873-4529','0001-5172','1399-6576'];
-const PPR_TERM = 'anesthesia OR anaesthesia OR anesthetic OR "nerve block" OR sedation OR propofol OR sevoflurane OR ketamine OR "regional anesthesia"';
+const PPR_TERM = ['anesthe*', 'anaesthe*', '"nerve block"', '"plane block"', 'neuraxial', 'intubation', 'extubation', 'laryngoscop*', 'propofol',
+  'sevoflurane', 'desflurane', 'remimazolam', 'dexmedetomidine', 'sugammadex', '"neuromuscular block*"', '"postoperative delirium"',
+  '"postoperative nausea"', '"intraoperative hypotension"', '"procedural sedation"'].map(t => 'TITLE:' + t).join(' OR ');
 
 /* ---------- Thèmes ---------- */
 const TOPICS = [
@@ -724,12 +748,11 @@ async function getJSON(url) {
 
 /* ---------- Source 1 : PubMed ---------- */
 async function fromPubMed(days) {
-  const s = await getJSON(eu('esearch.fcgi?db=pubmed&retmode=json&sort=pub_date&retmax=' + RETMAX +
-    '&datetype=edat&reldate=' + days + '&term=' + encodeURIComponent(PUBMED_TERM)));
+  const s = await (await euPost('esearch.fcgi', { db: 'pubmed', retmode: 'json', sort: 'pub_date', retmax: String(RETMAX),
+    datetype: 'edat', reldate: String(days), term: PUBMED_TERM })).json();
   const ids = (s.esearchresult && s.esearchresult.idlist) || [];
   if (!ids.length) return [];
-  const r = await fetch(eu('efetch.fcgi?db=pubmed&retmode=xml&id=' + ids.join(',')));
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const r = await euPost('efetch.fcgi', { db: 'pubmed', retmode: 'xml', id: ids.join(',') });
   const doc = new DOMParser().parseFromString(await r.text(), 'text/xml');
   return [...doc.querySelectorAll('PubmedArticle')].map(a => {
     const t = sel => { const n = a.querySelector(sel); return n ? n.textContent.trim() : ''; };
@@ -797,7 +820,7 @@ async function fromPreprints(days) {
 
 /* ---------- Chargement et fusion ---------- */
 async function load(force) {
-  const key = 'veille2:' + state.days;
+  const key = 'veille3:' + state.days;
   if (!force) {
     try {
       const c = JSON.parse(localStorage.getItem(key) || 'null');

@@ -15,16 +15,31 @@
    Configuration : voir GUIDE-DEPLOIEMENT.md (variables et secrets).
    ===================================================================== */
 
-const PUBMED_TOPIC = [
-  '"Anesthesia"[MeSH Terms]', '"Anesthetics"[MeSH Terms]', '"Anesthesiology"[MeSH Terms]',
-  'anesthesia[tiab]', 'anaesthesia[tiab]', 'anesthetic*[tiab]', 'anaesthetic*[tiab]',
-  'anesthesiology[tiab]', 'anaesthesiology[tiab]', '"nerve block"[tiab]', '"regional anesthesia"[tiab]',
-  '"neuraxial"[tiab]', 'sedation[tiab]', 'propofol[tiab]', 'sevoflurane[tiab]', 'desflurane[tiab]',
-  'remimazolam[tiab]', 'dexmedetomidine[tiab]', 'ketamine[tiab]', 'sugammadex[tiab]',
-  'rocuronium[tiab]', '"neuromuscular blockade"[tiab]', '"postoperative delirium"[tiab]',
-  '"airway management"[tiab]', '"intubation"[tiab]', '"perioperative"[ti]'
-].join(' OR ');
-const PUBMED_TERM = '(' + PUBMED_TOPIC + ') AND (hasabstract OR "journal article"[pt]) NOT (animals[MeSH Terms] NOT humans[MeSH Terms])';
+/* Requête PubMed centrée sur l'anesthésie :
+   sujet principal (MeSH « Majr ») OU mot du titre OU revue d'anesthésie,
+   sans errata, commentaires ni études animales. Envoyée en POST (trop longue pour une URL). */
+const Q_MAJR = ['Anesthesia', 'Anesthesiology', 'Anesthesia, Conduction', 'Anesthesia, General', 'Anesthesia, Spinal', 'Anesthesia, Epidural',
+  'Anesthesia, Obstetrical', 'Anesthesia, Intravenous', 'Anesthesia, Inhalation', 'Anesthetics, Intravenous', 'Anesthetics, Inhalation',
+  'Nerve Block', 'Neuromuscular Blockade', 'Neuromuscular Blocking Agents', 'Airway Management', 'Laryngoscopy', 'Conscious Sedation',
+  'Deep Sedation', 'Anesthesia Recovery Period', 'Delayed Emergence from Anesthesia', 'Emergence Delirium', 'Postoperative Nausea and Vomiting',
+  'Pain, Postoperative', 'Malignant Hyperthermia', 'Intraoperative Complications', 'Monitoring, Intraoperative'].map(t => '"' + t + '"[Majr]');
+const Q_TITLE = ['anesthe*', 'anaesthe*', '"nerve block*"', '"plane block*"', 'neuraxial', '"epidural analges*"', '"epidural catheter*"',
+  '"labor epidural"', '"labour epidural"', '"combined spinal-epidural"', '"dural puncture epidural"', '"spinal block*"', 'intubation', 'extubation',
+  'laryngoscop*', 'videolaryngoscop*', '"airway management"', '"supraglottic airway"', 'propofol', 'sevoflurane', 'desflurane', 'remimazolam',
+  'dexmedetomidine', 'sugammadex', 'rocuronium', 'neostigmine', '"neuromuscular block*"', '"postoperative delirium"', '"postoperative nausea"',
+  'pacu', '"post-anesthesia care"', '"postanesthesia care"', '"intraoperative hypotension"', '"procedural sedation"'].map(t => t + '[ti]');
+const Q_JOURNALS = ['Anesthesiology', 'Br J Anaesth', 'Anesth Analg', 'Anaesthesia', 'Reg Anesth Pain Med', 'Can J Anaesth', 'Eur J Anaesthesiol',
+  'Anaesth Crit Care Pain Med', 'Paediatr Anaesth', 'J Clin Anesth', 'Acta Anaesthesiol Scand', 'BMC Anesthesiol', 'Minerva Anestesiol', 'J Anesth',
+  'Korean J Anesthesiol', 'Anaesth Intensive Care', 'Int J Obstet Anesth', 'J Neurosurg Anesthesiol', 'J Cardiothorac Vasc Anesth',
+  'Curr Opin Anaesthesiol', 'Anesthesiol Clin', 'Anaesthesiologie', 'Braz J Anesthesiol', 'BJA Open', 'AANA J', 'Anaesth Rep',
+  'Turk J Anaesthesiol Reanim'].map(t => '"' + t + '"[ta]');
+const Q_ANIMALS = ['dog', 'dogs', 'cat', 'cats', 'horse*', 'mice', 'mouse', 'rat', 'rats', 'murine', 'canine', 'feline', 'equine', 'porcine', 'swine',
+  'piglet*', 'sheep', 'rabbit*', 'zebrafish'].map(t => t + '[ti]').concat(['Animals (Basel)', 'Vet Sci', 'J Vet Med Sci', 'Vet Anaesth Analg', 'Front Vet Sci'].map(t => '"' + t + '"[ta]'));
+const PUBMED_TERM = '(' + Q_MAJR.concat(Q_TITLE, Q_JOURNALS).join(' OR ') + ') AND hasabstract' +
+  ' NOT ("published erratum"[pt] OR comment[pt] OR "retraction of publication"[pt])' +
+  ' NOT (animals[mh] NOT humans[mh])' +
+  ' NOT ("in vitro techniques"[mh] OR "drug design"[mh] OR "chemistry, pharmaceutical"[mh])' +
+  ' NOT (' + Q_ANIMALS.join(' OR ') + ')';
 const HIGH_EVIDENCE = '("guideline"[pt] OR "practice guideline"[pt] OR "consensus development conference"[pt] OR "meta-analysis"[pt])';
 const MAJOR = /^(Anesthesiology|Br J Anaesth|Anesth Analg|Anaesthesia|Reg Anesth Pain Med|Can J Anaesth|Eur J Anaesthesiol|Anaesth Crit Care Pain Med|JAMA|N Engl J Med|Lancet|BMJ)\b/i;
 const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
@@ -46,6 +61,8 @@ const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&l
 async function sha(s) { return b64u(await crypto.subtle.digest('SHA-256', enc.encode(s))).slice(0, 32); }
 function list(v, dflt) { if (!v) return dflt; try { const x = JSON.parse(v); return Array.isArray(x) ? x : dflt; } catch (e) { return dflt; } }
 const eu = (env, path) => EUTILS + path + '&tool=veille_anesth' + (env.NCBI_API_KEY ? '&api_key=' + env.NCBI_API_KEY : '');
+const euPost = (env, path, params) => fetch(EUTILS + path, { method: 'POST',
+  body: new URLSearchParams(Object.assign({ tool: 'veille_anesth' }, env.NCBI_API_KEY ? { api_key: env.NCBI_API_KEY } : {}, params)) });
 
 function cors(env, req) {
   const allowed = (env.ALLOWED_ORIGIN || '*').split(',').map(s => s.trim());
@@ -188,7 +205,7 @@ async function aiResume(env, body) {
 
 /* ---------- PubMed (côté serveur) ---------- */
 async function pubCount(env, term, days) {
-  const r = await fetch(eu(env, 'esearch.fcgi?db=pubmed&retmode=json&rettype=count&datetype=edat&reldate=' + days + '&term=' + encodeURIComponent(term)));
+  const r = await euPost(env, 'esearch.fcgi', { db: 'pubmed', retmode: 'json', rettype: 'count', datetype: 'edat', reldate: String(days), term });
   if (!r.ok) throw new Error('PubMed ' + r.status);
   return +(((await r.json()).esearchresult || {}).count || 0);
 }
@@ -260,7 +277,7 @@ async function newVapidKeys() {
 async function weeklyTop(env) { return topPubmed(env, 7, 10); }
 async function topPubmed(env, days, n) {
   const kws = env.KV ? (await env.KV.get('keywords', 'json')) || [] : [];
-  const s = await (await fetch(eu(env, 'esearch.fcgi?db=pubmed&retmode=json&retmax=200&sort=relevance&datetype=edat&reldate=' + days + '&term=' + encodeURIComponent(PUBMED_TERM)))).json();
+  const s = await (await euPost(env, 'esearch.fcgi', { db: 'pubmed', retmode: 'json', retmax: '200', sort: 'relevance', datetype: 'edat', reldate: String(days), term: PUBMED_TERM })).json();
   const ids = (s.esearchresult && s.esearchresult.idlist) || [];
   if (!ids.length) return [];
   const sum = await (await fetch(eu(env, 'esummary.fcgi?db=pubmed&retmode=json&id=' + ids.join(',')))).json();
