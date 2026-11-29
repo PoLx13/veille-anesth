@@ -540,6 +540,14 @@ REPÈRES DE DOSAGE À RESPECTER (ils priment ; signale explicitement si tu t'en 
 - Hyperthermie maligne : dantrolène 2,5 mg/kg, à répéter jusqu'à 10 mg/kg.
 - NVPO : dexaméthasone 4 à 8 mg à l'induction ; ondansétron 4 mg en fin d'intervention ; dropéridol 0,625 à 1,25 mg.
 
+CALCULS DE POIDS (montre le calcul en une ligne, arrondis à l'unité) :
+- Poids idéal (Devine) : homme = 50 + 0,91 × (taille en cm − 152,4) ; femme = 45,5 + 0,91 × (taille en cm − 152,4).
+- Masse maigre (Janmahasatian) : homme = 9270 × poids / (6680 + 216 × IMC) ; femme = 9270 × poids / (8780 + 244 × IMC).
+- Poids ajusté = poids idéal + 0,4 × (poids réel − poids idéal).
+Exemple : homme de 120 kg pour 175 cm, IMC 39,2 : poids idéal ≈ 71 kg ; masse maigre ≈ 73 kg ; poids ajusté ≈ 90 kg.
+
+HORS DE CES REPÈRES : pour toute molécule ou situation qui n'y figure pas, donne la valeur de référence si tu la connais avec certitude, sinon dis-le, et termine toujours par « À vérifier dans le RCP ou les recommandations avant administration ». Ne présente jamais une estimation comme une certitude.
+
 Si un article est fourni en contexte, appuie-toi d'abord sur lui et précise ce qu'il apporte ou non.`;
 async function chatRoute(env, body) {
   const raw = Array.isArray(body.messages) ? body.messages : [];
