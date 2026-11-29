@@ -1,13 +1,16 @@
-# Configuration pour un déploiement en ligne de commande (facultatif : le guide
-# explique aussi la méthode 100 % depuis le tableau de bord Cloudflare).
+# Configuration du serveur de veille (Cloudflare Worker).
+# Le Worker est relié à ce dépôt GitHub : chaque envoi sur la branche main le redéploie.
+# Ce fichier est PUBLIC : n'y mettez jamais de clé, de mot de passe ni d'adresse e-mail.
 name = "veille-anesth"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 
-# Espace de stockage : créer avec `npx wrangler kv namespace create KV`,
-# puis remplacer l'identifiant ci-dessous.
+# Conserver les variables ajoutées depuis le tableau de bord lors des redéploiements.
+keep_vars = true
+
+# Espace de stockage « veille-kv ».
 kv_namespaces = [
-  { binding = "KV", id = "REMPLACER_PAR_L_ID_DU_KV" }
+  { binding = "KV", id = "70e901140aa94c489b16a683e8832dee" }
 ]
 
 [triggers]
@@ -15,15 +18,19 @@ kv_namespaces = [
 crons = ["30 6 * * *", "0 7 * * 1"]
 
 [vars]
-# Adresse de l'app (GitHub Pages), pour n'autoriser qu'elle. « * » = tout autoriser.
-ALLOWED_ORIGIN = "*"
+# Seule l'app publiée sur GitHub Pages peut interroger le serveur.
+ALLOWED_ORIGIN = "https://polx13.github.io"
 AI_MODEL = "claude-haiku-5-5"
 AI_DAILY_MAX = "60"
-VAPID_SUBJECT = "mailto:votre.adresse@exemple.fr"
-EMAIL_TO = ""
+VAPID_SUBJECT = "https://polx13.github.io/veille-anesth/"
 # RSS_FEEDS = '[{"name":"SFAR","url":"https://sfar.org/feed/"}]'
 # REG_QUERIES = '["infirmier anesthésiste","surveillance post-interventionnelle"]'
 
-# Secrets (à saisir avec `npx wrangler secret put NOM`, jamais dans ce fichier) :
-#   APP_TOKEN, PISTE_CLIENT_ID, PISTE_CLIENT_SECRET, ANTHROPIC_API_KEY,
-#   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, RESEND_API_KEY, NCBI_API_KEY
+# Secrets (à saisir dans le tableau de bord : Worker → Settings → Variables and Secrets,
+# type « Secret ») :
+#   APP_TOKEN            code d'accès de l'app (obligatoire)
+#   ANTHROPIC_API_KEY    point du jour et « L'essentiel »
+#   PISTE_CLIENT_ID, PISTE_CLIENT_SECRET   Journal officiel
+#   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY    notifications (générées sur la page /setup)
+#   RESEND_API_KEY, EMAIL_TO               e-mail du lundi
+#   NCBI_API_KEY         facultatif
