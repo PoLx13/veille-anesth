@@ -19,7 +19,7 @@ binding = "AI"
 
 [triggers]
 # Heures en UTC : 6 h 30 UTC = 7 h 30 à Paris en hiver (8 h 30 en été).
-crons = ["30 6 * * *", "0 7 * * 1"]
+crons = ["30 6 * * *"]
 
 [vars]
 # Seule l'app publiée sur GitHub Pages peut interroger le serveur.

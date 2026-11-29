@@ -1,4 +1,6 @@
 "use strict";
+// L'app ne doit jamais s'afficher dans le cadre d'un autre site (protection contre le détournement de clics).
+if (window.top !== window.self) { try { window.top.location = window.self.location.href; } catch (e) { document.documentElement.style.display = 'none'; } }
 
 /* ---------- Configuration des sources ---------- */
 /* Requête PubMed centrée sur l'anesthésie :
@@ -84,7 +86,6 @@ function kindOf(it) {
     guide: /Guideline|Consensus|Recommendation|Statement/i.test(t)
   };
 }
-const TAGS = [['guide', 'Recommandation'], ['meta', 'Méta-analyse'], ['rct', 'Essai'], ['review', 'Revue']];
 
 /* ---------- Utilitaires ---------- */
 const $ = s => document.querySelector(s);
@@ -93,8 +94,6 @@ const iso = d => d.toISOString().slice(0, 10);
 const strip = s => (s || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();
 const initials = g => (g || '').split(/[\s-]+/).filter(Boolean).map(x => x[0].toUpperCase()).join('');
 const doiKey = d => (d || '').toLowerCase();
-const MONTHS = 'JanFebMarAprMayJunJulAugSepOctNovDec';
-const monthIdx = m => /^\d+$/.test(m) ? +m - 1 : MONTHS.indexOf((m || '').slice(0, 3)) / 3;
 
 let state = { days: 1, type: 'all', source: 'all', topic: 'all', items: [], status: {}, fetchedAt: null, q: '', view: 'feed',
   sort: 'date', favSt: 'all', reg: null, regAt: null };
@@ -153,7 +152,7 @@ const store = {
 };
 // À lire : copie complète de l'article, pour le garder au-delà de la période affichée.
 const favs = new Map(store.get('veille:favs', []).map(it => [keyOf(it), it]));
-function saveFavs() { store.set('veille:favs', [...favs.values()].map(({ _topics, _kind, _lv, _n, _kw, ...it }) => it)); syncSoon(); }
+function saveFavs() { store.set('veille:favs', [...favs.values()].map(({ _topics, _kind, _lv, _n, _kw, _pv, ...it }) => it)); syncSoon(); }
 // Déjà vus : clés des articles affichés lors des visites précédentes (instantané pris à l'ouverture).
 const seenStored = store.get('veille:seen', null);
 const seenBefore = new Set(seenStored || []);
@@ -282,7 +281,6 @@ async function translateMany(texts, kind) {
   trSave();
   return list.map(t => (t ? trCache.get(hash(t)) || '' : ''));
 }
-const translate = async text => (await translateMany([text], 'abstract'))[0];
 async function translateTitles(titles) { await translateMany(titles, 'title'); paintTitles(true); }
 let titleQueue = Promise.resolve();
 const queueTitles = titles => { titleQueue = titleQueue.then(() => translateTitles(titles)).catch(() => paintTitles(true)); };
@@ -509,8 +507,14 @@ function renderStatus() {
 let shown = [];
 const hasServer = () => !!(cfg.token && /^https:\/\/[^\s/]+/.test(cfg.server || ''));
 const ST_LABEL = { todo: 'À lire', again: 'À relire', done: 'Lu' };
+// Classement d'un article (thèmes, type, niveau de preuve, effectif, mots-clés), mémorisé :
+// recalculé seulement si l'article ou la liste des mots-clés change.
+let prepVer = 0;
 function prep(it) {
+  const v = prepVer + '|' + cfg.keywords.join('|');
+  if (it._pv === v) return;
   it._topics = topicsOf(it); it._kind = kindOf(it); it._lv = levelOf(it); it._n = nOf(it); it._kw = watchHits(it);
+  it._pv = v;
 }
 function absBlock(it, i, open) {
   if (!it.abs.length) return '';
@@ -832,7 +836,7 @@ $('#srvTest').addEventListener('click', async () => {
     const d = await api('/status');
     const f = (ok, l) => (ok ? '✓ ' : '✗ ') + l;
     $('#srvState').textContent = 'Connecté. ' + [f(d.legifrance, 'Légifrance'), f(d.rss, 'flux des sociétés savantes'), f(d.ai, 'L’essentiel (IA)'),
-      f(d.push, 'notifications'), f(d.email, 'e-mail hebdomadaire'), f(d.kv, 'stockage')].join(' · ') +
+      f(d.push, 'notifications'), f(d.kv, 'stockage')].join(' · ') +
       (d.tokenWeak ? ' ⚠️ Code d’accès trop court : choisissez-en un d’au moins 16 caractères.' : '');
     swConfig();
   } catch (err) { $('#srvState').textContent = 'Échec : ' + err.message; }
@@ -981,7 +985,7 @@ function syncSoon() {
   clearTimeout(syncT);
   syncT = setTimeout(() => syncPush().catch(() => {}), 1500);
 }
-const favsArray = () => [...favs.values()].map(({ _topics, _kind, _lv, _n, _kw, ...it }) => it);
+const favsArray = () => [...favs.values()].map(({ _topics, _kind, _lv, _n, _kw, _pv, ...it }) => it);
 async function syncPush() {
   const at = store.get('veille:localAt', Date.now());
   await api('/sync/' + encodeURIComponent(cfg.syncCode), { method: 'PUT', body: { at, favs: favsArray(), keywords: cfg.keywords } });
