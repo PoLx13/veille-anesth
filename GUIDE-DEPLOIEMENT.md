@@ -95,7 +95,7 @@ Elle est facultative, mais utile si vous actualisez souvent. Créez-la sur ncbi.
 
 ## Sécurité
 - Le code d'accès (`APP_TOKEN`) protège tout ce qui coûte ou stocke : réglementation, IA, synchronisation et abonnements. Ne le partagez pas, et ne l'écrivez pas dans GitHub.
-- Les clés (Anthropic, PISTE, Resend, VAPID) restent sur le serveur, en **secrets** : l'app ne les voit jamais.
+- Les clés (PISTE, Resend, VAPID) restent sur le serveur, en **secrets** : l'app ne les voit jamais.
 - Le code de synchronisation sert d'identifiant à vos données : choisissez celui que génère l'app plutôt qu'un mot simple.
 
 ## Déploiement en ligne de commande (pour les curieux)
