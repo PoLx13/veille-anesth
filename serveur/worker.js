@@ -218,7 +218,7 @@ async function llm(env, system, user, maxTokens) {
   const text = typeof r === 'string' ? r
     : (r && (typeof r.response === 'string' ? r.response
       : r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content)) || '';
-  if (!String(text).trim()) throw new Error('IA : réponse vide');
+  if (!String(text).trim()) throw new Error('IA : réponse vide ' + JSON.stringify(r).slice(0, 600));
   return String(text).replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
 }
 async function aiResume(env, body) {
