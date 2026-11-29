@@ -33,7 +33,7 @@ Application web installable sur iPhone (PWA) pour la veille bibliographique et r
 - Synchronisation iPhone ↔ PC.
 
 ## Données enregistrées sur l'appareil (localStorage)
-`veille3:<jours>` (dernière recherche, 6 h), `veille:favs` (À lire, notes, statuts), `veille:seen` (badge Nouveau),
+`veille4:<jours>` (dernière recherche, 6 h), `veille:favs` (À lire, notes, statuts), `veille:seen` (badge Nouveau),
 `veille:brief` (point du jour), `veille:tr` (traductions), `veille:ai` (synthèses IA), `veille:reg:<jours>` (réglementation, 3 h),
 `veille:cfg` (réglages : mots-clés, clé NCBI, serveur, code de synchronisation), `veille:absLang`, `veille:localAt`.
 Sur iOS, Safari peut effacer ces données si l'app reste plusieurs semaines sans être ouverte. La synchronisation protège contre cette perte.

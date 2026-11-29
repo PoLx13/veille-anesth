@@ -470,7 +470,7 @@ const PUBMED_TERM = '(' + Q_MAJR.concat(Q_TITLE, Q_JOURNALS).join(' OR ') + ') A
   ' NOT ("in vitro techniques"[mh] OR "drug design"[mh] OR "chemistry, pharmaceutical"[mh])' +
   ' NOT (' + Q_ANIMALS.join(' OR ') + ')';
 const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
-const RETMAX = 150;
+const RETMAX = 300;
 const eu = path => EUTILS + path + '&tool=veille_anesth' + (cfg.ncbiKey ? '&api_key=' + encodeURIComponent(cfg.ncbiKey) : '');
 // Requête envoyée dans le corps (POST) : la requête complète dépasse la longueur admise dans une URL.
 async function euPost(path, params) {
@@ -820,7 +820,7 @@ async function fromPreprints(days) {
 
 /* ---------- Chargement et fusion ---------- */
 async function load(force) {
-  const key = 'veille3:' + state.days;
+  const key = 'veille4:' + state.days;
   if (!force) {
     try {
       const c = JSON.parse(localStorage.getItem(key) || 'null');
