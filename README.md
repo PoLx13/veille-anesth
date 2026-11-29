@@ -1,0 +1,89 @@
+# Veille d’Anesthésie
+
+**Une application de veille bibliographique et réglementaire en anesthésie, pensée pour les infirmiers anesthésistes (IADE) et les équipes de bloc.**
+Elle s’installe sur iPhone comme une vraie app (PWA), fonctionne sans compte, et réunit chaque jour les nouvelles publications, recommandations et textes officiels qui comptent pour la pratique au bloc et en SSPI.
+
+> Outil d’aide à la lecture : il ne remplace ni l’analyse critique des articles, ni les recommandations des sociétés savantes, ni les protocoles de votre établissement.
+
+---
+
+## Ce que fait l’application
+
+### Le point du jour ✦
+En tête de page, une synthèse de quelques lignes, rédigée chaque matin par IA :
+- les nouveautés marquantes (études, recommandations, avancées technologiques ou réglementaires) ;
+- un encadré **« Au bloc »** : ce que cela peut changer concrètement pour notre pratique ;
+- chaque affirmation renvoie à sa source.
+
+### Publications
+- **Sources** : PubMed, onze grandes revues d’anesthésie (via Crossref, dès leur mise en ligne) et preprints (Europe PMC), sur 7, 14 ou 30 jours.
+- **Thèmes** : techniques, pharmacologie, voies aériennes, SSPI, ambulatoire, curarisation, hypotension, pédiatrie, obstétrique, douleur, périopératoire, réanimation.
+- **Niveau de preuve** affiché en couleur (recommandation, méta-analyse, essai randomisé, observationnel, cas / avis) et **effectif** de l’étude.
+- **Filtres** : source, type d’étude, « Francophone », « Mes mots-clés » ; recherche plein texte.
+- **Tri « Pertinents »** : recommandations et essais des grandes revues sur vos mots-clés en premier.
+- **En français** : titres traduits automatiquement, résumés en version originale, traduite, ou **« L’essentiel »** (trois lignes rédigées par IA).
+- Badge **Nouveau** depuis la dernière visite, partage d’un article en un geste.
+
+### Lecture et suivi
+- **Mode lecture** plein écran, d’un article à l’autre par glissement.
+- **À lire** : liste personnelle avec notes, statut (à lire, à relire, lu).
+- **Export** : PDF, fichier de références pour Zotero / Mendeley (.ris), ou message à envoyer à un collègue.
+
+### Réglementation
+Textes du **Journal officiel** (via l’API Légifrance) concernant l’exercice IADE et l’anesthésie, et actualités de la **SFAR**.
+
+### Être prévenu
+- **Notification chaque matin** : nombre de nouvelles publications, dont recommandations et méta-analyses, et résultats sur vos mots-clés.
+- **E-mail du lundi** avec les 10 articles marquants de la semaine.
+- **Synchronisation** des articles À lire, notes et mots-clés entre iPhone et ordinateur.
+
+---
+
+## Installation
+
+### 1. L’application (gratuit, indispensable)
+Hébergée sur GitHub Pages. Sur iPhone : ouvrir l’adresse du site dans **Safari** → *Partager* → **Sur l’écran d’accueil**.
+Toutes les fonctions de lecture, tri, traduction, notes et export marchent sans rien d’autre.
+
+### 2. Le serveur (gratuit, facultatif)
+Un petit serveur **Cloudflare Workers** (`serveur/worker.js`) active le point du jour, « L’essentiel », la réglementation, les notifications, l’e-mail hebdomadaire et la synchronisation. Chaque fonction s’active séparément.
+
+➡️ Pas à pas complet : **[GUIDE-DEPLOIEMENT.md](GUIDE-DEPLOIEMENT.md)**
+
+| Fonction | Service nécessaire |
+|---|---|
+| Point du jour, L’essentiel | clé API Anthropic (payante à l’usage, plafond quotidien réglable) |
+| Journal officiel | compte PISTE (gratuit) |
+| Notifications | clés générées par le serveur lui-même |
+| E-mail du lundi | compte Resend (gratuit) |
+| Synchronisation | stockage Cloudflare KV (gratuit) |
+
+---
+
+## Structure du dépôt
+
+```
+index.html            l’application (HTML, CSS et JavaScript sans dépendance)
+sw.js                 service worker : hors ligne et notifications
+manifest.json         installation sur l’écran d’accueil
+hero.jpg, brief.jpg   illustrations (moniteur, scialytique), dessinées pour l’app
+icon-*.png            icônes (tracé de capnogramme)
+serveur/worker.js     serveur facultatif (Cloudflare Worker)
+serveur/wrangler.toml configuration pour un déploiement en ligne de commande
+GUIDE-DEPLOIEMENT.md  mise en ligne pas à pas
+LISEZMOI.md           notes techniques (données stockées, traductions)
+```
+
+## Confidentialité
+- Aucun compte, aucune publicité, aucun traceur.
+- Les préférences, notes et articles À lire restent sur l’appareil (et sur **votre** serveur si vous activez la synchronisation).
+- Les clés d’API sont stockées uniquement comme secrets du serveur, jamais dans ce dépôt.
+
+## Limites
+- Les traductions et synthèses sont automatiques : le texte original fait foi.
+- Les résumés sont en anglais à la source ; l’accès au texte intégral dépend de votre abonnement ou de celui de votre établissement (le lien « Accès libre » propose la version gratuite et légale quand elle existe).
+- Sur iOS, les notifications exigent que l’app soit installée sur l’écran d’accueil.
+
+---
+
+*Sources de données : NCBI PubMed, Crossref, Europe PMC, Unpaywall, Légifrance (DILA), SFAR. Projet personnel, sans lien avec ces organismes.*

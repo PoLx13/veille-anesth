@@ -1,0 +1,464 @@
+/* =====================================================================
+   Serveur de veille anesthésie : Cloudflare Worker (offre gratuite)
+   ---------------------------------------------------------------------
+   Rôle : ce que l'app seule ne peut pas faire depuis un iPhone.
+     /reglementation   Journal officiel (Légifrance/PISTE) + flux RSS (SFAR…)
+     /resume           « L'essentiel » : synthèse en français par IA (Claude)
+     /brief            « Le point du jour » : synthèse IA quotidienne pour le bloc
+     /vapid /subscribe Notifications (Web Push) ; /digest = message du jour
+     /keywords         Mots-clés surveillés (utilisés dans la notification)
+     /sync/<code>      Synchronisation des articles À lire entre appareils
+     /status           État de la configuration ; /setup = page d'aide
+   Tâches planifiées (Cron Triggers) :
+     « 30 6 * * * »  chaque matin : calcule le message du jour et l'envoie
+     « 0 7 * * 1 »   chaque lundi : e-mail des 10 articles marquants
+   Configuration : voir GUIDE-DEPLOIEMENT.md (variables et secrets).
+   ===================================================================== */
+
+const PUBMED_TOPIC = [
+  '"Anesthesia"[MeSH Terms]', '"Anesthetics"[MeSH Terms]', '"Anesthesiology"[MeSH Terms]',
+  'anesthesia[tiab]', 'anaesthesia[tiab]', 'anesthetic*[tiab]', 'anaesthetic*[tiab]',
+  'anesthesiology[tiab]', 'anaesthesiology[tiab]', '"nerve block"[tiab]', '"regional anesthesia"[tiab]',
+  '"neuraxial"[tiab]', 'sedation[tiab]', 'propofol[tiab]', 'sevoflurane[tiab]', 'desflurane[tiab]',
+  'remimazolam[tiab]', 'dexmedetomidine[tiab]', 'ketamine[tiab]', 'sugammadex[tiab]',
+  'rocuronium[tiab]', '"neuromuscular blockade"[tiab]', '"postoperative delirium"[tiab]',
+  '"airway management"[tiab]', '"intubation"[tiab]', '"perioperative"[ti]'
+].join(' OR ');
+const PUBMED_TERM = '(' + PUBMED_TOPIC + ') AND (hasabstract OR "journal article"[pt]) NOT (animals[MeSH Terms] NOT humans[MeSH Terms])';
+const HIGH_EVIDENCE = '("guideline"[pt] OR "practice guideline"[pt] OR "consensus development conference"[pt] OR "meta-analysis"[pt])';
+const MAJOR = /^(Anesthesiology|Br J Anaesth|Anesth Analg|Anaesthesia|Reg Anesth Pain Med|Can J Anaesth|Eur J Anaesthesiol|Anaesth Crit Care Pain Med|JAMA|N Engl J Med|Lancet|BMJ)\b/i;
+const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
+
+const DEFAULT_FEEDS = [{ name: 'SFAR', url: 'https://sfar.org/feed/' }];
+const DEFAULT_REG_QUERIES = ['infirmier anesthésiste', 'infirmiers anesthésistes', 'anesthésie-réanimation',
+  'surveillance post-interventionnelle', 'anesthésie', 'profession d\'infirmier'];
+
+/* ---------- Utilitaires ---------- */
+const enc = new TextEncoder();
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64uDec = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const iso = d => d.toISOString().slice(0, 10);
+const strip = s => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&#0?39;|&apos;|&#8217;/g, '’').replace(/&#8230;/g, '…').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n))
+  .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function sha(s) { return b64u(await crypto.subtle.digest('SHA-256', enc.encode(s))).slice(0, 32); }
+function list(v, dflt) { if (!v) return dflt; try { const x = JSON.parse(v); return Array.isArray(x) ? x : dflt; } catch (e) { return dflt; } }
+const eu = (env, path) => EUTILS + path + '&tool=veille_anesth' + (env.NCBI_API_KEY ? '&api_key=' + env.NCBI_API_KEY : '');
+
+function cors(env, req) {
+  const allowed = (env.ALLOWED_ORIGIN || '*').split(',').map(s => s.trim());
+  const origin = req.headers.get('Origin') || '';
+  const o = allowed.includes('*') ? '*' : (allowed.includes(origin) ? origin : allowed[0]);
+  return { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, X-App-Token', 'Access-Control-Max-Age': '86400', 'Vary': 'Origin' };
+}
+const json = (data, status, h) => new Response(JSON.stringify(data), { status: status || 200, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, h) });
+const authed = (req, env, url) => !!env.APP_TOKEN && (req.headers.get('X-App-Token') === env.APP_TOKEN || (url && url.searchParams.get('token') === env.APP_TOKEN));
+
+/* ---------- Réglementation : Légifrance (PISTE) ---------- */
+async function pisteToken(env) {
+  const cached = env.KV && await env.KV.get('piste:token');
+  if (cached) return cached;
+  const r = await fetch('https://oauth.piste.gouv.fr/api/oauth/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.PISTE_CLIENT_ID, client_secret: env.PISTE_CLIENT_SECRET, scope: 'openid' })
+  });
+  if (!r.ok) throw new Error('PISTE : authentification refusée (' + r.status + ')');
+  const d = await r.json();
+  if (env.KV) await env.KV.put('piste:token', d.access_token, { expirationTtl: Math.max(60, (d.expires_in || 3600) - 120) });
+  return d.access_token;
+}
+const toISO = v => { if (!v) return ''; const d = typeof v === 'number' ? new Date(v) : new Date(String(v)); return isNaN(d) ? '' : d.toISOString(); };
+async function fromLegifrance(env, days) {
+  const token = await pisteToken(env);
+  const end = new Date(), start = new Date(Date.now() - days * 864e5);
+  const out = new Map();
+  for (const q of list(env.REG_QUERIES, DEFAULT_REG_QUERIES)) {
+    const body = {
+      fond: 'JORF',
+      recherche: {
+        champs: [{ typeChamp: 'ALL', criteres: [{ typeRecherche: 'EXACTE', valeur: q, operateur: 'ET' }], operateur: 'ET' }],
+        filtres: [{ facette: 'DATE_PUBLICATION', dates: { start: iso(start), end: iso(end) } }],
+        pageNumber: 1, pageSize: 20, operateur: 'ET', sort: 'PUBLICATION_DATE_DESC', typePagination: 'DEFAUT'
+      }
+    };
+    const r = await fetch('https://api.piste.gouv.fr/dila/legifrance/lf-engine-app/search', {
+      method: 'POST', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('Légifrance : erreur ' + r.status);
+    const d = await r.json();
+    // Lecture tolérante : la forme exacte de la réponse varie selon les versions de l'API.
+    for (const x of (d.results || d.resultats || [])) {
+      const t = (x.titles && x.titles[0]) || {};
+      const id = t.cid || t.id || x.cid || x.id || '';
+      const title = strip(t.title || x.title || x.titre || '');
+      if (!title || out.has(id || title)) continue;
+      const date = toISO(x.datePublication || x.date || t.datePublication || x.dateTexte || x.dateSignature);
+      if (date && Date.parse(date) < start.getTime() - 864e5) continue;
+      out.set(id || title, {
+        source: 'Journal officiel', nature: strip(x.nature || t.nature || ''), title, date,
+        url: /^JORFTEXT/.test(id) ? 'https://www.legifrance.gouv.fr/jorf/id/' + id : 'https://www.legifrance.gouv.fr/search/jorf?query=' + encodeURIComponent(title),
+        summary: '', query: q
+      });
+    }
+  }
+  return [...out.values()];
+}
+
+/* ---------- Réglementation : flux RSS / Atom ---------- */
+function parseFeed(xml, name, days, filter) {
+  const since = Date.now() - days * 864e5, out = [];
+  const blocks = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
+  const tag = (b, t) => { const m = b.match(new RegExp('<' + t + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + t + '>', 'i')); return m ? m[1] : ''; };
+  for (const b of blocks) {
+    const title = strip(tag(b, 'title'));
+    let link = strip(tag(b, 'link'));
+    if (!link) { const m = b.match(/<link[^>]*href="([^"]+)"/i); link = m ? m[1] : ''; }
+    const date = toISO(strip(tag(b, 'pubDate') || tag(b, 'dc:date') || tag(b, 'published') || tag(b, 'updated')));
+    const summary = strip(tag(b, 'description') || tag(b, 'summary')).slice(0, 280);
+    if (!title || (date && Date.parse(date) < since)) continue;
+    if (filter && !new RegExp(filter, 'i').test(title + ' ' + summary)) continue;
+    out.push({ source: name, nature: '', title, date, url: link, summary });
+  }
+  return out;
+}
+async function fromFeeds(env, days, errors) {
+  const feeds = list(env.RSS_FEEDS, DEFAULT_FEEDS);
+  const res = await Promise.allSettled(feeds.map(async f => {
+    const r = await fetch(f.url, { headers: { 'User-Agent': 'VeilleAnesth/1.0 (+Cloudflare Worker)', 'Accept': 'application/rss+xml, application/atom+xml, text/xml' } });
+    if (!r.ok) throw new Error(f.name + ' : erreur ' + r.status);
+    return parseFeed(await r.text(), f.name, days, f.filter);
+  }));
+  const out = [];
+  res.forEach((r, i) => r.status === 'fulfilled' ? out.push(...r.value) : errors.push(r.reason.message || feeds[i].name + ' indisponible'));
+  return out;
+}
+async function getReg(env, days, force) {
+  const key = 'reg:' + days;
+  if (!force && env.KV) { const c = await env.KV.get(key, 'json'); if (c) return c; }
+  const errors = [], items = [];
+  if (env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET) {
+    try { items.push(...await fromLegifrance(env, days)); } catch (e) { errors.push(e.message); }
+  } else errors.push('Journal officiel non configuré (identifiants PISTE)');
+  items.push(...await fromFeeds(env, days, errors));
+  items.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+  const data = { items, errors, at: Date.now() };
+  if (env.KV) await env.KV.put(key, JSON.stringify(data), { expirationTtl: 3 * 3600 });
+  return data;
+}
+
+/* ---------- L'essentiel : synthèse par IA ---------- */
+const AI_SYSTEM = `Tu aides un infirmier anesthésiste (IADE) français à faire sa veille bibliographique.
+À partir UNIQUEMENT du résumé fourni, écris en français exactement trois lignes courtes, chacune commençant par son intitulé suivi de deux-points :
+Qui / quoi : type d'étude, population, effectif.
+Résultat : critère principal et résultat chiffré tel qu'il figure dans le résumé.
+En pratique : portée pour la pratique en anesthésie, puis la principale limite.
+N'invente aucun chiffre ni aucune conclusion absents du résumé ; si une information manque, écris « non précisé ».
+Pas de titre, pas de puces, pas de Markdown.`;
+async function claude(env, system, user, maxTokens) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: maxTokens || 400, system, messages: [{ role: 'user', content: user }] })
+  });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error('IA : ' + ((d && d.error && d.error.message) || 'erreur ' + r.status));
+  return (d.content || []).filter(c => c.type === 'text').map(c => c.text).join('').trim();
+}
+async function aiResume(env, body) {
+  if (!env.ANTHROPIC_API_KEY) throw Object.assign(new Error('synthèse IA non configurée sur le serveur'), { status: 501 });
+  const title = String(body.title || '').slice(0, 500), abstract = String(body.abstract || '').slice(0, 8000);
+  if (!abstract) throw Object.assign(new Error('résumé manquant'), { status: 400 });
+  const key = 'ai:' + await sha(title + '\n' + abstract);
+  const cached = env.KV && await env.KV.get(key);
+  if (cached) return cached;
+  const day = 'aicount:' + iso(new Date());
+  const n = env.KV ? +(await env.KV.get(day) || 0) : 0;
+  if (n >= +(env.AI_DAILY_MAX || 60)) throw Object.assign(new Error('quota quotidien de synthèses atteint'), { status: 429 });
+  const text = await claude(env, AI_SYSTEM, 'Titre : ' + title + '\nRevue : ' + String(body.journal || '').slice(0, 200) + '\nRésumé :\n' + abstract, 400);
+  if (env.KV) {
+    await env.KV.put(day, String(n + 1), { expirationTtl: 2 * 86400 });
+    await env.KV.put(key, text, { expirationTtl: 60 * 86400 });
+  }
+  return text;
+}
+
+/* ---------- PubMed (côté serveur) ---------- */
+async function pubCount(env, term, days) {
+  const r = await fetch(eu(env, 'esearch.fcgi?db=pubmed&retmode=json&rettype=count&datetype=edat&reldate=' + days + '&term=' + encodeURIComponent(term)));
+  if (!r.ok) throw new Error('PubMed ' + r.status);
+  return +(((await r.json()).esearchresult || {}).count || 0);
+}
+const kwTerm = kws => '(' + kws.map(k => '"' + k.replace(/"/g, '') + '"[tiab]').join(' OR ') + ')';
+
+/* ---------- Message du jour ---------- */
+async function buildDigest(env) {
+  const kws = env.KV ? (await env.KV.get('keywords', 'json')) || [] : [];
+  const [total, high, kw] = await Promise.all([
+    pubCount(env, PUBMED_TERM, 1),
+    pubCount(env, PUBMED_TERM + ' AND ' + HIGH_EVIDENCE, 1),
+    kws.length ? pubCount(env, PUBMED_TERM + ' AND ' + kwTerm(kws), 1) : Promise.resolve(0)
+  ]);
+  let reg = 0;
+  try {
+    const d = await getReg(env, 7, false);
+    reg = d.items.filter(x => Date.parse(x.date) > Date.now() - 2 * 864e5).length;
+  } catch (e) {}
+  const parts = [];
+  if (total) parts.push(total + (total > 1 ? ' nouvelles publications' : ' nouvelle publication') +
+    (high ? ', dont ' + high + (high > 1 ? ' recommandations ou méta-analyses' : ' recommandation ou méta-analyse') : ''));
+  else parts.push('Pas de nouvelle publication indexée depuis hier');
+  if (kw) parts.push(kw + ' sur vos mots-clés');
+  if (reg) parts.push(reg + (reg > 1 ? ' textes réglementaires' : ' texte réglementaire'));
+  const digest = { title: 'Veille d’Anesthésie', body: parts.join(' · ') + '.', at: Date.now(), total, high, kw, reg };
+  if (env.KV) await env.KV.put('digest', JSON.stringify(digest));
+  return digest;
+}
+
+/* ---------- Web Push (VAPID, sans contenu chiffré) ---------- */
+async function vapidHeader(env, endpoint) {
+  const aud = new URL(endpoint).origin;
+  const head = b64u(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const claims = b64u(enc.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: env.VAPID_SUBJECT || 'mailto:veille@example.com' })));
+  const pub = b64uDec(env.VAPID_PUBLIC_KEY);
+  const key = await crypto.subtle.importKey('jwk',
+    { kty: 'EC', crv: 'P-256', x: b64u(pub.slice(1, 33)), y: b64u(pub.slice(33, 65)), d: env.VAPID_PRIVATE_KEY, ext: true },
+    { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(head + '.' + claims));
+  return 'vapid t=' + head + '.' + claims + '.' + b64u(sig) + ', k=' + env.VAPID_PUBLIC_KEY;
+}
+async function sendPushAll(env) {
+  if (!env.KV || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return { sent: 0, removed: 0, failed: 0 };
+  let sent = 0, removed = 0, failed = 0, cursor;
+  do {
+    const page = await env.KV.list({ prefix: 'sub:', cursor });
+    for (const k of page.keys) {
+      const sub = await env.KV.get(k.name, 'json');
+      if (!sub || !sub.endpoint) continue;
+      try {
+        const r = await fetch(sub.endpoint, { method: 'POST',
+          headers: { 'Authorization': await vapidHeader(env, sub.endpoint), 'TTL': '43200', 'Urgency': 'normal', 'Content-Length': '0' } });
+        if (r.status === 404 || r.status === 410) { await env.KV.delete(k.name); removed++; }
+        else if (r.ok) sent++; else failed++;
+      } catch (e) { failed++; }
+    }
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  return { sent, removed, failed };
+}
+async function newVapidKeys() {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const raw = await crypto.subtle.exportKey('raw', kp.publicKey);
+  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  return { VAPID_PUBLIC_KEY: b64u(raw), VAPID_PRIVATE_KEY: jwk.d };
+}
+
+/* ---------- E-mail hebdomadaire ---------- */
+async function weeklyTop(env) { return topPubmed(env, 7, 10); }
+async function topPubmed(env, days, n) {
+  const kws = env.KV ? (await env.KV.get('keywords', 'json')) || [] : [];
+  const s = await (await fetch(eu(env, 'esearch.fcgi?db=pubmed&retmode=json&retmax=200&sort=relevance&datetype=edat&reldate=' + days + '&term=' + encodeURIComponent(PUBMED_TERM)))).json();
+  const ids = (s.esearchresult && s.esearchresult.idlist) || [];
+  if (!ids.length) return [];
+  const sum = await (await fetch(eu(env, 'esummary.fcgi?db=pubmed&retmode=json&id=' + ids.join(',')))).json();
+  const res = sum.result || {};
+  const kwRe = kws.length ? new RegExp(kws.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i') : null;
+  return (res.uids || []).map(id => {
+    const x = res[id] || {}, pt = (x.pubtype || []).join('|');
+    const score = (/Guideline|Consensus/i.test(pt) ? 50 : /Meta-Analysis/i.test(pt) ? 40 : /Randomized Controlled Trial/i.test(pt) ? 30 : /Systematic Review/i.test(pt) ? 20 : 0) +
+      (MAJOR.test(x.source || '') ? 15 : 0) + (kwRe && kwRe.test(x.title || '') ? 25 : 0);
+    const label = /Guideline|Consensus/i.test(pt) ? 'Recommandation' : /Meta-Analysis/i.test(pt) ? 'Méta-analyse' : /Randomized Controlled Trial/i.test(pt) ? 'Essai randomisé' : /Review/i.test(pt) ? 'Revue' : '';
+    return { id, title: strip(x.title).replace(/\.$/, ''), journal: x.source || '', date: x.pubdate || '', score, label };
+  }).filter(x => x.title).sort((a, b) => b.score - a.score).slice(0, n);
+}
+
+/* ---------- Le point du jour (synthèse IA quotidienne) ---------- */
+const parisDay = () => { try { return new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' }); } catch (e) { return iso(new Date()); } };
+async function abstractsOf(env, ids) {
+  if (!ids.length) return {};
+  const xml = await (await fetch(eu(env, 'efetch.fcgi?db=pubmed&retmode=xml&id=' + ids.join(',')))).text();
+  const out = {};
+  for (const block of xml.split(/<PubmedArticle[\s>]/).slice(1)) {
+    const id = (block.match(/<PMID[^>]*>(\d+)<\/PMID>/) || [])[1];
+    if (!id) continue;
+    out[id] = [...block.matchAll(/<AbstractText([^>]*)>([\s\S]*?)<\/AbstractText>/g)]
+      .map(m => { const l = (m[1].match(/Label="([^"]+)"/) || [])[1]; return (l ? l + ': ' : '') + strip(m[2]); }).join(' ');
+  }
+  return out;
+}
+const BRIEF_SYSTEM = `Tu rédiges « Le point du jour » d'une application de veille pour des infirmiers anesthésistes (IADE) qui travaillent au bloc opératoire et en SSPI.
+On te fournit une liste numérotée de documents récents (articles avec leur résumé, textes réglementaires ou recommandations).
+Choisis les 2 ou 3 éléments les plus marquants pour la pratique (études solides, recommandations, avancées technologiques ou réglementaires) et réponds UNIQUEMENT par un objet JSON :
+{"resume": "2 ou 3 phrases courtes, en français, sur ce qui est nouveau, en citant les numéros des documents entre crochets, ex. [2]",
+ "bloc": "1 ou 2 phrases : ce que cela peut changer concrètement pour nous au bloc ou en SSPI. Si rien ne change la pratique, dis-le simplement.",
+ "refs": [numéros des documents cités]}
+Règles : au total 5 phrases au maximum ; n'utilise que les informations des documents fournis, sans rien inventer ; reste prudent (une seule étude ne change pas une recommandation) ; pas de Markdown.`;
+async function buildBrief(env, force) {
+  const day = parisDay(), key = 'brief:' + day;
+  if (!force && env.KV) { const c = await env.KV.get(key, 'json'); if (c) return c; }
+  if (!env.ANTHROPIC_API_KEY) throw Object.assign(new Error('synthèse IA non configurée sur le serveur'), { status: 501 });
+  const top = await topPubmed(env, 3, 8);
+  const abs = await abstractsOf(env, top.map(x => x.id));
+  let reg = [];
+  try { reg = (await getReg(env, 7, false)).items.filter(x => Date.parse(x.date) > Date.now() - 3 * 864e5).slice(0, 4); } catch (e) {}
+  const docs = top.map(x => ({ title: x.title, journal: x.journal, label: x.label || 'Article', url: 'https://pubmed.ncbi.nlm.nih.gov/' + x.id + '/',
+      text: (abs[x.id] || '').slice(0, 1400) }))
+    .concat(reg.map(r => ({ title: r.title, journal: r.source, label: r.nature || 'Réglementation', url: r.url, text: r.summary || '' })));
+  if (!docs.length) {
+    const empty = { date: day, resume: 'Pas de nouveauté marquante indexée ces derniers jours.', bloc: '', refs: [], at: Date.now() };
+    if (env.KV) await env.KV.put(key, JSON.stringify(empty), { expirationTtl: 3 * 86400 });
+    return empty;
+  }
+  const user = docs.map((d, i) => '[' + (i + 1) + '] ' + d.label + ' · ' + d.journal + '\nTitre : ' + d.title + (d.text ? '\nRésumé : ' + d.text : '')).join('\n\n');
+  const raw = await claude(env, BRIEF_SYSTEM, user, 700);
+  let j;
+  try { j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); }
+  catch (e) { throw new Error('IA : réponse illisible pour le point du jour'); }
+  const nums = [...new Set((Array.isArray(j.refs) ? j.refs : []).concat([...String(j.resume || '').matchAll(/\[(\d+)\]/g)].map(m => +m[1])))]
+    .map(Number).filter(n => n >= 1 && n <= docs.length).sort((a, b) => a - b);
+  const brief = { date: day, resume: String(j.resume || '').trim(), bloc: String(j.bloc || '').trim(),
+    refs: nums.map(n => ({ n, title: docs[n - 1].title, journal: docs[n - 1].journal, label: docs[n - 1].label, url: docs[n - 1].url })), at: Date.now() };
+  if (env.KV) await env.KV.put(key, JSON.stringify(brief), { expirationTtl: 3 * 86400 });
+  return brief;
+}
+
+async function frTitles(env, titles) {
+  if (!env.ANTHROPIC_API_KEY || !titles.length) return [];
+  try {
+    const t = await claude(env, 'Traduis en français médical chacun des titres d\'articles fournis. Réponds uniquement par un tableau JSON de chaînes, dans le même ordre, sans aucun autre texte.',
+      JSON.stringify(titles), 1500);
+    const arr = JSON.parse(t.slice(t.indexOf('['), t.lastIndexOf(']') + 1));
+    return Array.isArray(arr) && arr.length === titles.length ? arr : [];
+  } catch (e) { return []; }
+}
+async function sendWeeklyEmail(env) {
+  if (!env.RESEND_API_KEY || !env.EMAIL_TO) return { skipped: 'e-mail non configuré' };
+  const top = await weeklyTop(env);
+  const fr = await frTitles(env, top.map(x => x.title));
+  const week = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
+  const html = '<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#13262B">' +
+    '<h1 style="font-size:22px;margin:0 0 4px">Veille d’Anesthésie</h1><p style="color:#5B6F73;margin:0 0 18px">Les 10 articles marquants de la semaine · ' + week + '</p>' +
+    (top.length ? top.map((x, i) => '<div style="padding:12px 0;border-top:1px solid #D3DEDC">' +
+      '<div style="font-size:12px;color:#5B6F73">' + (x.label ? '<b style="color:#B86E00">' + x.label + '</b> · ' : '') + escHtml(x.journal) + ' · ' + escHtml(x.date) + '</div>' +
+      '<a href="https://pubmed.ncbi.nlm.nih.gov/' + x.id + '/" style="color:#0E5A5A;font-weight:600;font-size:16px;text-decoration:none">' + escHtml(x.title) + '</a>' +
+      (fr[i] ? '<div style="font-style:italic;color:#13262B;margin-top:3px">' + escHtml(fr[i]) + '</div>' : '') + '</div>').join('')
+      : '<p>Aucune publication cette semaine.</p>') +
+    '<p style="font-size:12px;color:#5B6F73;margin-top:18px">Sélection automatique (niveau de preuve, revue, vos mots-clés). Titres français traduits automatiquement.</p></div>';
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST', headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.EMAIL_FROM || 'Veille d’Anesthésie <onboarding@resend.dev>', to: env.EMAIL_TO.split(',').map(s => s.trim()),
+      subject: 'Veille d’Anesthésie : les 10 articles de la semaine', html })
+  });
+  if (!r.ok) throw new Error('Resend : erreur ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  return { sent: top.length };
+}
+
+/* ---------- Page d'aide /setup ---------- */
+function statusOf(env) {
+  return { kv: !!env.KV, token: !!env.APP_TOKEN, legifrance: !!(env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET), rss: true,
+    ai: !!env.ANTHROPIC_API_KEY, push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), email: !!(env.RESEND_API_KEY && env.EMAIL_TO) };
+}
+async function setupPage(env, url) {
+  const s = statusOf(env), tok = encodeURIComponent(url.searchParams.get('token') || '');
+  const row = (ok, l, help) => '<li>' + (ok ? '✅ ' : '⬜ ') + '<b>' + l + '</b>' + (ok ? '' : ' : ' + help) + '</li>';
+  const keys = s.push ? '' : await newVapidKeys();
+  const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Serveur de veille</title>' +
+    '<body style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#13262B">' +
+    '<h1>Serveur de veille anesthésie</h1><ul style="list-style:none;padding:0">' +
+    row(s.kv, 'Stockage KV', 'liez un espace de noms KV sous le nom « KV »') +
+    row(s.legifrance, 'Journal officiel', 'secrets PISTE_CLIENT_ID et PISTE_CLIENT_SECRET') +
+    row(s.ai, 'L’essentiel (IA)', 'secret ANTHROPIC_API_KEY') +
+    row(s.push, 'Notifications', 'secrets VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY (voir ci-dessous)') +
+    row(s.email, 'E-mail hebdomadaire', 'secret RESEND_API_KEY et variable EMAIL_TO') + '</ul>' +
+    (keys ? '<h2>Clés de notification générées pour vous</h2><p>Copiez-les comme <b>secrets</b> du Worker (elles ne sont affichées qu’une fois ; rechargez la page pour en obtenir d’autres).</p>' +
+      '<pre style="white-space:pre-wrap;word-break:break-all;background:#EEF3F2;padding:12px;border-radius:10px">VAPID_PUBLIC_KEY = ' + keys.VAPID_PUBLIC_KEY + '\nVAPID_PRIVATE_KEY = ' + keys.VAPID_PRIVATE_KEY + '</pre>' : '') +
+    '<h2>Tests</h2><ul>' +
+    '<li><a href="/setup/digest?token=' + tok + '">Calculer le message du jour</a></li>' +
+    '<li><a href="/setup/push?token=' + tok + '">Envoyer une notification maintenant</a></li>' +
+    '<li><a href="/setup/email?token=' + tok + '">Envoyer l’e-mail hebdomadaire maintenant</a></li>' +
+    '<li><a href="/setup/reg?token=' + tok + '">Tester la réglementation (30 jours)</a></li>' +
+    '<li><a href="/setup/brief?token=' + tok + '">Régénérer le point du jour</a></li></ul></body>';
+  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
+/* ---------- Routes ---------- */
+async function route(req, env, url) {
+  const p = url.pathname.replace(/\/+$/, '') || '/';
+  const m = req.method;
+  if (p === '/' ) return json({ ok: true, service: 'veille-anesthesie' });
+  if (p === '/vapid' && m === 'GET') return json({ publicKey: env.VAPID_PUBLIC_KEY || '' });
+  if (p === '/digest' && m === 'GET') {
+    const d = env.KV && await env.KV.get('digest', 'json');
+    return json(d || { title: 'Veille d’Anesthésie', body: 'De nouvelles publications vous attendent.' });
+  }
+  if (!authed(req, env, p.startsWith('/setup') ? url : null)) return json({ error: 'code d’accès invalide' }, 401);
+
+  if (p === '/status') return json(statusOf(env));
+  if (p === '/setup') return setupPage(env, url);
+  if (p === '/setup/digest') return json(await buildDigest(env));
+  if (p === '/setup/push') { await buildDigest(env); return json(await sendPushAll(env)); }
+  if (p === '/setup/email') return json(await sendWeeklyEmail(env));
+  if (p === '/setup/reg') return json(await getReg(env, 30, true));
+  if (p === '/setup/brief') return json(await buildBrief(env, true));
+  if (p === '/brief' && m === 'GET') return json(await buildBrief(env, false));
+
+  if (p === '/reglementation' && m === 'GET') {
+    const days = Math.min(90, Math.max(1, +url.searchParams.get('days') || 30));
+    return json(await getReg(env, days, url.searchParams.get('force') === '1'));
+  }
+  if (p === '/resume' && m === 'POST') return json({ summary: await aiResume(env, await req.json()) });
+  if (!env.KV) return json({ error: 'stockage KV non configuré sur le serveur' }, 501);
+  if (p === '/keywords' && m === 'POST') {
+    const b = await req.json();
+    const kws = (Array.isArray(b.keywords) ? b.keywords : []).map(String).map(s => s.trim()).filter(Boolean).slice(0, 50);
+    await env.KV.put('keywords', JSON.stringify(kws));
+    return json({ ok: true, keywords: kws });
+  }
+  if (p === '/subscribe' && m === 'POST') {
+    const b = await req.json(), sub = b.subscription || {};
+    if (!/^https:\/\//.test(sub.endpoint || '')) return json({ error: 'abonnement invalide' }, 400);
+    await env.KV.put('sub:' + await sha(sub.endpoint), JSON.stringify({ endpoint: sub.endpoint, keys: sub.keys || {}, at: Date.now() }));
+    if (Array.isArray(b.keywords)) await env.KV.put('keywords', JSON.stringify(b.keywords.slice(0, 50)));
+    return json({ ok: true });
+  }
+  if (p === '/subscribe' && m === 'DELETE') {
+    const b = await req.json().catch(() => ({}));
+    if (b.endpoint) await env.KV.delete('sub:' + await sha(b.endpoint));
+    return json({ ok: true });
+  }
+  const sm = p.match(/^\/sync\/([A-Za-z0-9-]{8,64})$/);
+  if (sm) {
+    const key = 'sync:' + sm[1];
+    if (m === 'GET') return json((await env.KV.get(key, 'json')) || {});
+    if (m === 'PUT') {
+      const raw = await req.text();
+      if (raw.length > 3e6) return json({ error: 'données trop volumineuses' }, 413);
+      const b = JSON.parse(raw);
+      const cur = await env.KV.get(key, 'json');
+      if (cur && cur.at && b.at && cur.at > b.at) return json({ ok: false, newer: true, at: cur.at });
+      await env.KV.put(key, JSON.stringify({ at: b.at || Date.now(), favs: b.favs || [], keywords: b.keywords || [] }));
+      return json({ ok: true });
+    }
+  }
+  return json({ error: 'introuvable' }, 404);
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url), h = cors(env, req);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+    let res;
+    try { res = await route(req, env, url); }
+    catch (e) { res = json({ error: e.message || 'erreur serveur' }, e.status || 500); }
+    const out = new Response(res.body, res);
+    Object.entries(h).forEach(([k, v]) => out.headers.set(k, v));
+    return out;
+  },
+  async scheduled(event, env, ctx) {
+    if (event.cron === '0 7 * * 1') ctx.waitUntil(sendWeeklyEmail(env));
+    else ctx.waitUntil(buildBrief(env, false).catch(() => {}).then(() => buildDigest(env)).then(() => sendPushAll(env)));
+  }
+};

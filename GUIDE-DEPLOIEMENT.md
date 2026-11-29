@@ -1,0 +1,119 @@
+# Guide de déploiement : Veille d’Anesthésie
+
+Deux parties, toutes deux gratuites :
+
+- **A. L'app** (GitHub Pages) : indispensable. Toutes les fonctions de tri, lecture, notes et export marchent avec elle seule.
+- **B. Le serveur** (Cloudflare Workers) : facultatif. Il active la réglementation, « L'essentiel », les notifications, l'e-mail hebdomadaire et la synchronisation.
+
+Comptez 15 minutes pour A et 30 minutes pour B (hors délais d'activation des comptes externes).
+
+---
+
+## A. Mettre l'app en ligne (GitHub Pages)
+
+1. Créez un compte sur **github.com** si besoin.
+2. **New repository** → nom `veille-anesth` → *Public* → *Create repository*.
+3. *uploading an existing file* → déposez **tous les fichiers à la racine du zip** (`index.html`, `sw.js`, `manifest.json`, `hero.jpg`, les icônes). Le dossier `serveur/` n'est pas nécessaire ici. → *Commit changes*.
+4. **Settings → Pages** → *Source* : « Deploy from a branch », branche `main`, dossier `/ (root)` → *Save*.
+5. Au bout d'une à deux minutes, l'adresse s'affiche : `https://VOTRE-IDENTIFIANT.github.io/veille-anesth/`.
+6. Sur l'iPhone, ouvrez cette adresse dans **Safari**, puis *Partager → Sur l'écran d'accueil*.
+
+**Mettre à jour plus tard** : remplacez les fichiers sur GitHub (*Add file → Upload files*). Le numéro `VERSION` de `sw.js` change à chaque version que je vous fournis, ce qui force l'iPhone à se mettre à jour. Il suffit de fermer et rouvrir l'app.
+
+---
+
+## B. Installer le serveur (Cloudflare Workers)
+
+### B1. Créer le Worker
+1. Créez un compte gratuit sur **dash.cloudflare.com**.
+2. **Workers & Pages → Create → Create Worker** → nom `veille-anesth` → *Deploy*.
+3. *Edit code* → effacez le contenu → collez **tout** `serveur/worker.js` → *Deploy*.
+4. Notez l'adresse : `https://veille-anesth.VOTRE-COMPTE.workers.dev`.
+
+### B2. Le stockage (KV)
+1. **Storage & Databases → KV → Create** → nom `veille-kv`.
+2. Revenez au Worker → **Settings → Bindings → Add → KV namespace** : nom de variable **`KV`**, espace `veille-kv` → *Deploy*.
+
+### B3. Le code d'accès et l'origine
+Worker → **Settings → Variables and Secrets → Add** :
+
+| Nom | Type | Valeur |
+|---|---|---|
+| `APP_TOKEN` | **Secret** | un code long et aléatoire (au moins 20 caractères), à garder pour vous |
+| `ALLOWED_ORIGIN` | Texte | `https://VOTRE-IDENTIFIANT.github.io` (sans `/veille-anesth`) |
+
+### B4. Les tâches planifiées
+Worker → **Settings → Triggers** (parfois intitulé *Trigger Events*) → **Cron Triggers** : ajoutez **deux** déclencheurs. Les intitulés du tableau de bord Cloudflare peuvent varier légèrement.
+- `30 6 * * *` : message du matin. L'heure est en UTC, soit 7 h 30 à Paris en hiver et 8 h 30 en été.
+- `0 7 * * 1` : e-mail du lundi.
+
+### B5. Vérifier
+Ouvrez `https://veille-anesth.VOTRE-COMPTE.workers.dev/setup?token=VOTRE_APP_TOKEN`. La page indique ce qui est configuré et propose des boutons de test.
+
+Puis, dans l'app : **roue dentée → Serveur de veille** → collez l'adresse du Worker et le code → **Tester la connexion**.
+
+---
+
+## C. Activer chaque fonction (au choix)
+
+### Notifications du matin
+1. La page `/setup` affiche **deux clés générées pour vous**. Ajoutez-les comme **secrets** : `VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY`.
+2. Ajoutez la variable texte `VAPID_SUBJECT` = `mailto:votre.adresse@exemple.fr`.
+3. Sur l'iPhone, ouvrez l'app **depuis l'icône de l'écran d'accueil** (c'est obligatoire sous iOS). Allez dans **Réglages → Notifications → Activer**, puis acceptez.
+4. Test : bouton « Envoyer une notification maintenant » sur `/setup`.
+
+### « L'essentiel » (synthèse par IA)
+1. Créez une clé sur **console.anthropic.com** (*API Keys*) et ajoutez des crédits.
+2. Secret `ANTHROPIC_API_KEY`.
+3. Facultatif : la variable `AI_MODEL` (par défaut `claude-haiku-5-5`, le modèle le plus économique) et la variable `AI_DAILY_MAX` (par défaut 60 synthèses par jour, pour plafonner la dépense).
+   Chaque synthèse est mise en cache : relire un article ne coûte rien. Les tarifs sont publiés sur la page tarifs d'Anthropic.
+4. L'onglet « L'essentiel ✦ » apparaît dans les résumés dès que le serveur est configuré dans l'app.
+5. La même clé active **« Le point du jour »**, la carte en tête de page. Elle est rédigée une fois par jour, au moment du message du matin, ou à la première ouverture de l'app si besoin. Elle s'appuie sur les 8 articles les plus marquants des 3 derniers jours et sur les textes réglementaires récents. Cela fait un seul appel à l'IA par jour, quel que soit le nombre d'appareils.
+   Test : bouton « Régénérer le point du jour » sur `/setup`.
+
+### Journal officiel (Légifrance)
+1. Créez un compte sur **piste.gouv.fr**. L'activation peut prendre quelques jours.
+2. Dans *Applications*, créez une application, puis abonnez-la à l'API **Légifrance** et acceptez les CGU.
+3. Copiez les identifiants OAuth et ajoutez-les comme secrets `PISTE_CLIENT_ID` et `PISTE_CLIENT_SECRET`.
+4. Test : bouton « Tester la réglementation » sur `/setup`.
+5. Les recherches par défaut sont « infirmier anesthésiste », « infirmiers anesthésistes », « anesthésie-réanimation », « surveillance post-interventionnelle », « anesthésie » et « profession d'infirmier ». Pour les changer, ajoutez la variable `REG_QUERIES`, par exemple `["infirmier anesthésiste","pratique avancée"]`.
+
+> ⚠️ Je n'ai pas pu consulter la documentation détaillée des réponses de l'API Légifrance. Le serveur les lit de façon tolérante, mais si le test renvoie une erreur ou une liste vide alors que des textes existent, envoyez-moi le message affiché.
+
+### Sociétés savantes (flux RSS)
+Par défaut, le serveur lit le flux d'actualités de la SFAR (`https://sfar.org/feed/`). Je n'ai pas pu joindre ce flux pour le vérifier : le test `/setup/reg` indiquera s'il répond.
+Pour ajouter d'autres sources, créez la variable `RSS_FEEDS`. `filter` est facultatif : seuls les articles qui contiennent l'un de ces mots sont gardés.
+```json
+[{"name":"SFAR","url":"https://sfar.org/feed/"},
+ {"name":"Autre site","url":"https://exemple.fr/feed/","filter":"IADE|infirmier anesthésiste"}]
+```
+
+### E-mail du lundi
+1. Créez un compte gratuit sur **resend.com**, puis une clé API. Ajoutez-la comme secret `RESEND_API_KEY`.
+2. Ajoutez la variable `EMAIL_TO` = votre adresse. Sans domaine vérifié chez Resend, l'envoi ne fonctionne que vers l'adresse de votre compte Resend.
+3. Test : bouton « Envoyer l'e-mail hebdomadaire maintenant » sur `/setup`.
+   Si « L'essentiel » est configuré, les titres sont aussi traduits en français.
+
+### Synchronisation iPhone ↔ PC
+Dans l'app sur l'iPhone, allez dans **Réglages → Synchronisation → Générer un code**. Recopiez ce code sur le PC, avec la même adresse de serveur et le même code d'accès, puis touchez **Synchroniser maintenant**.
+Ensuite, chaque modification (articles À lire, notes, statuts, mots-clés) est envoyée automatiquement. À l'ouverture, l'app récupère la version la plus récente.
+
+### Clé NCBI (PubMed)
+Elle est facultative, mais utile si vous actualisez souvent. Créez-la sur ncbi.nlm.nih.gov (*Account settings → API Key Management*). Collez-la dans les réglages de l'app, et ajoutez-la si vous voulez comme secret `NCBI_API_KEY` du serveur.
+
+---
+
+## Sécurité
+- Le code d'accès (`APP_TOKEN`) protège tout ce qui coûte ou stocke : réglementation, IA, synchronisation et abonnements. Ne le partagez pas, et ne l'écrivez pas dans GitHub.
+- Les clés (Anthropic, PISTE, Resend, VAPID) restent sur le serveur, en **secrets** : l'app ne les voit jamais.
+- Le code de synchronisation sert d'identifiant à vos données : choisissez celui que génère l'app plutôt qu'un mot simple.
+
+## Déploiement en ligne de commande (pour les curieux)
+Le fichier `serveur/wrangler.toml` est prêt à l'emploi :
+```
+npm install -g wrangler
+wrangler login
+wrangler kv namespace create KV        # reportez l'id dans wrangler.toml
+wrangler secret put APP_TOKEN          # puis les autres secrets
+wrangler deploy
+```

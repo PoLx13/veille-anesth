@@ -1,0 +1,29 @@
+# Configuration pour un déploiement en ligne de commande (facultatif : le guide
+# explique aussi la méthode 100 % depuis le tableau de bord Cloudflare).
+name = "veille-anesth"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# Espace de stockage : créer avec `npx wrangler kv namespace create KV`,
+# puis remplacer l'identifiant ci-dessous.
+kv_namespaces = [
+  { binding = "KV", id = "REMPLACER_PAR_L_ID_DU_KV" }
+]
+
+[triggers]
+# Heures en UTC : 6 h 30 UTC = 7 h 30 à Paris en hiver (8 h 30 en été).
+crons = ["30 6 * * *", "0 7 * * 1"]
+
+[vars]
+# Adresse de l'app (GitHub Pages), pour n'autoriser qu'elle. « * » = tout autoriser.
+ALLOWED_ORIGIN = "*"
+AI_MODEL = "claude-haiku-5-5"
+AI_DAILY_MAX = "60"
+VAPID_SUBJECT = "mailto:votre.adresse@exemple.fr"
+EMAIL_TO = ""
+# RSS_FEEDS = '[{"name":"SFAR","url":"https://sfar.org/feed/"}]'
+# REG_QUERIES = '["infirmier anesthésiste","surveillance post-interventionnelle"]'
+
+# Secrets (à saisir avec `npx wrangler secret put NOM`, jamais dans ce fichier) :
+#   APP_TOKEN, PISTE_CLIENT_ID, PISTE_CLIENT_SECRET, ANTHROPIC_API_KEY,
+#   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, RESEND_API_KEY, NCBI_API_KEY
