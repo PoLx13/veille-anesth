@@ -97,8 +97,11 @@ const doiKey = d => (d || '').toLowerCase();
 
 let state = { days: 1, type: 'all', source: 'all', topic: 'all', items: [], status: {}, fetchedAt: null, q: '', view: 'feed',
   sort: 'date', favSt: 'all', reg: null, regAt: null };
+// Serveur de veille commun : connecté d'office pour tout le monde, sans code d'accès.
+const DEFAULT_SERVER = 'https://veille-anesth.asoulet-paul.workers.dev';
 let cfg = Object.assign({ keywords: [], ncbiKey: '', server: '', token: '', syncCode: '' },
   (() => { try { return JSON.parse(localStorage.getItem('veille:cfg') || '{}'); } catch (e) { return {}; } })());
+if (!/^https:\/\/[^\s/]+/.test(cfg.server || '')) cfg.server = DEFAULT_SERVER;
 const saveCfg = () => { try { localStorage.setItem('veille:cfg', JSON.stringify(cfg)); } catch (e) {} };
 
 /* ---------- Évaluation : niveau de preuve, effectif, mots-clés, pertinence ---------- */
@@ -505,7 +508,7 @@ function renderStatus() {
     lbl[k] + ' ' + (state.status[k] == null ? '(indisponible)' : state.status[k])).join(', ') + '.';
 }
 let shown = [];
-const hasServer = () => !!(cfg.token && /^https:\/\/[^\s/]+/.test(cfg.server || ''));
+const hasServer = () => /^https:\/\/[^\s/]+/.test(cfg.server || '');
 const ST_LABEL = { todo: 'À lire', again: 'À relire', done: 'Lu' };
 // Classement d'un article (thèmes, type, niveau de preuve, effectif, mots-clés), mémorisé :
 // recalculé seulement si l'article ou la liste des mots-clés change.
@@ -806,14 +809,16 @@ function drawKw() {
 function openSettings() {
   drawKw();
   $('#ncbiKey').value = cfg.ncbiKey; $('#srvUrl').value = cfg.server; $('#srvToken').value = cfg.token; $('#syncCode').value = cfg.syncCode;
-  $('#srvState').textContent = hasServer() ? '' : 'Non configuré : l’app fonctionne sans serveur, ces options restent inactives.';
+  $('#srvState').textContent = 'Connecté au serveur DOSE : point du jour, réglementation, IA et notifications actifs, rien à configurer.' +
+    (cfg.token ? ' (Mode administrateur.)' : '');
   refreshPushState();
   openSheet('#settings');
 }
 $('#openSettings').addEventListener('click', openSettings);
 function keywordsChanged() {
   saveCfg(); drawKw(); syncSoon();
-  if (hasServer()) api('/keywords', { method: 'POST', body: { keywords: cfg.keywords } }).catch(() => {});
+  if (hasServer() && cfg.token) api('/keywords', { method: 'POST', body: { keywords: cfg.keywords } }).catch(() => {});
+  resubscribe();
 }
 $('#kwForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -827,12 +832,13 @@ $('#kwList').addEventListener('click', e => {
   cfg.keywords.splice(+b.dataset.i, 1); keywordsChanged();
 });
 [['#ncbiKey', 'ncbiKey'], ['#srvUrl', 'server'], ['#srvToken', 'token'], ['#syncCode', 'syncCode']].forEach(([sel, k]) =>
-  $(sel).addEventListener('change', e => { cfg[k] = e.target.value.trim().replace(/\/+$/, ''); saveCfg(); if (k === 'server') swConfig(); }));
+  $(sel).addEventListener('change', e => { cfg[k] = e.target.value.trim().replace(/\/+$/, ''); if (k === 'server' && !cfg.server) cfg.server = DEFAULT_SERVER; saveCfg(); if (k === 'server') swConfig(); }));
 $('#srvTest').addEventListener('click', async () => {
-  cfg.server = $('#srvUrl').value.trim().replace(/\/+$/, ''); cfg.token = $('#srvToken').value.trim(); saveCfg();
+  cfg.server = $('#srvUrl').value.trim().replace(/\/+$/, '') || DEFAULT_SERVER; cfg.token = $('#srvToken').value.trim(); saveCfg();
   if (!/^https:\/\/[^\s/]+/.test(cfg.server)) { $('#srvState').textContent = 'L’adresse du serveur doit commencer par https://'; return; }
   $('#srvState').textContent = 'Test en cours…';
   try {
+    if (!cfg.token) { await api('/brief'); $('#srvState').textContent = 'Connecté au serveur DOSE : point du jour, réglementation, IA et notifications actifs.'; swConfig(); return; }
     const d = await api('/status');
     const f = (ok, l) => (ok ? '✓ ' : '✗ ') + l;
     $('#srvState').textContent = 'Connecté. ' + [f(d.legifrance, 'Légifrance'), f(d.rss, 'flux des sociétés savantes'), f(d.ai, 'L’essentiel (IA)'),
@@ -850,7 +856,7 @@ async function api(path, opts) {
   try {
     r = await fetch(cfg.server + path, {
       method: opts.method || 'GET',
-      headers: Object.assign({ 'X-App-Token': cfg.token }, opts.body ? { 'Content-Type': 'application/json' } : {}),
+      headers: Object.assign(cfg.token ? { 'X-App-Token': cfg.token } : {}, opts.body ? { 'Content-Type': 'application/json' } : {}),
       body: opts.body ? JSON.stringify(opts.body) : undefined
     });
   } catch (e) { throw new Error('serveur injoignable'); }
@@ -962,9 +968,18 @@ $('#pushOn').addEventListener('click', async () => {
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(publicKey) });
     await api('/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), keywords: cfg.keywords } });
     await swConfig();
-    el.textContent = 'Activées. Premier message demain matin.';
+    el.textContent = 'Activées. Premier message demain matin' + (cfg.keywords.length ? ', avec vos mots-clés.' : '.');
   } catch (e) { el.textContent = 'Échec : ' + e.message; }
 });
+// Mots-clés personnels : l'abonnement aux notifications suit la liste de l'appareil.
+async function resubscribe() {
+  try {
+    if (!pushSupported() || !hasServer()) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) await api('/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), keywords: cfg.keywords } });
+  } catch (e) {}
+}
 $('#pushOff').addEventListener('click', async () => {
   try {
     const reg = await navigator.serviceWorker.getRegistration();
@@ -1316,3 +1331,4 @@ if (hasServer() && cfg.syncCode) syncNow().then(changed => { if (changed) render
 
 updateRange();
 load(false);
+swConfig();

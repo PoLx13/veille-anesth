@@ -17,6 +17,17 @@ kv_namespaces = [
 [ai]
 binding = "AI"
 
+# Limites par appareil pour les fonctions ouvertes à tous (gratuit, en mémoire).
+[[ratelimits]]
+name = "RL"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "RL_AI"
+namespace_id = "1002"
+simple = { limit = 12, period = 60 }
+
 [triggers]
 # Heures en UTC : 6 h 30 UTC = 7 h 30 à Paris en hiver (8 h 30 en été).
 crons = ["30 6 * * *"]
@@ -32,7 +43,7 @@ VAPID_SUBJECT = "https://polx13.github.io/veille-anesth/"
 
 # Secrets (à saisir dans le tableau de bord : Worker → Settings → Variables and Secrets,
 # type « Secret ») :
-#   APP_TOKEN            code d'accès de l'app (obligatoire)
+#   APP_TOKEN            code d'administration (réglages du serveur, page /setup)
 #   PISTE_CLIENT_ID, PISTE_CLIENT_SECRET   Journal officiel
 #   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY    notifications (générées sur la page /setup)
 #   RESEND_API_KEY, EMAIL_TO               e-mail du lundi

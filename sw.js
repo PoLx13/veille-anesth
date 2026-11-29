@@ -3,7 +3,7 @@
    Les données (PubMed, Crossref, Europe PMC) ne passent pas par ici :
    elles sont gardées par la page elle-même (localStorage).
    Changer VERSION à chaque mise à jour du code pour forcer le rafraîchissement. */
-const VERSION = 'veille-v18';
+const VERSION = 'veille-v20';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.json', 'dose-180.png', 'dose-192.png', 'dose-512.png', 'brief.jpg', 'logo-dose.jpg', 'logo-dose-m.jpg'];
 
 self.addEventListener('install', e => {
@@ -51,9 +51,18 @@ self.addEventListener('push', e => {
         const d = e.data.json();
         title = d.title || title; body = d.body || body;
       } else {
-        const srv = await serverUrl();
+        const srv = (await serverUrl()) || 'https://veille-anesth.asoulet-paul.workers.dev';
         if (srv) {
-          const r = await fetch(srv + '/digest', { cache: 'no-store' });
+          // Message personnel (mots-clés de cet appareil) s'il existe, sinon le message commun.
+          let id = '';
+          try {
+            const sub = await self.registration.pushManager.getSubscription();
+            if (sub) {
+              const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sub.endpoint)));
+              id = btoa(String.fromCharCode(...h)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 32);
+            }
+          } catch (err) {}
+          const r = await fetch(srv + '/digest' + (id ? '?id=' + id : ''), { cache: 'no-store' });
           if (r.ok) { const d = await r.json(); title = d.title || title; body = d.body || body; }
         }
       }

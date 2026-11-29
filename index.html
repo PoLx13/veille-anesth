@@ -327,6 +327,7 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .hero{background:linear-gradient(180deg,#021a1c 0%,#03171a 45%,#041315 100%)}
 .hero::before{display:none}
 .hero > h1.mast{margin:0;padding:0;font-size:0;line-height:0}
+details.admin summary{cursor:pointer;font-size:13px;opacity:.75;margin:6px 0}details.admin[open] summary{margin-bottom:8px}
 .mast img{display:block;width:100%;height:auto;max-height:56vh;object-fit:cover;object-position:50% 45%;
   -webkit-mask-image:linear-gradient(180deg,#000 78%,transparent 100%);mask-image:linear-gradient(180deg,#000 78%,transparent 100%)}
 .hero header{padding-top:4px}
@@ -530,18 +531,20 @@ main{padding-bottom:90px}
       <input id="ncbiKey" placeholder="Clé NCBI" autocomplete="off" spellcheck="false">
     </section>
     <section>
-      <h3>Serveur de veille</h3>
-      <p class="hint">Active la réglementation, « L’essentiel » (résumé par IA), les notifications et la synchronisation. Voir le guide de déploiement fourni avec l’app.</p>
-      <input id="srvUrl" placeholder="https://veille-anesth.votre-nom.workers.dev" autocomplete="off" spellcheck="false" inputmode="url">
-      <input id="srvToken" placeholder="Code d’accès (APP_TOKEN)" autocomplete="off" spellcheck="false">
-      <div class="btnrow"><button class="refresh" id="srvTest">Tester la connexion</button></div>
-      <p class="hint" id="srvState"></p>
-    </section>
-    <section>
       <h3>Notifications</h3>
-      <p class="hint">Un message chaque matin avec le nombre de nouvelles publications. Sur iPhone, l’app doit être installée sur l’écran d’accueil.</p>
+      <p class="hint">Un message chaque matin avec le nombre de nouvelles publications, et celles qui touchent <strong>vos mots-clés</strong>. Sur iPhone, l’app doit être installée sur l’écran d’accueil.</p>
       <div class="btnrow"><button class="refresh" id="pushOn">Activer</button><button class="refresh" id="pushOff">Désactiver</button></div>
       <p class="hint" id="pushState"></p>
+    </section>
+    <section>
+      <h3>Serveur de veille</h3>
+      <p class="hint" id="srvState"></p>
+      <details class="admin"><summary>Administration (facultatif)</summary>
+        <p class="hint">Réservé à l’administrateur du serveur. Les utilisateurs n’ont rien à saisir.</p>
+        <input id="srvUrl" placeholder="https://veille-anesth.votre-nom.workers.dev" autocomplete="off" spellcheck="false" inputmode="url">
+        <input id="srvToken" placeholder="Code d’administration (APP_TOKEN)" autocomplete="off" spellcheck="false">
+        <div class="btnrow"><button class="refresh" id="srvTest">Tester la connexion</button></div>
+      </details>
     </section>
     <section>
       <h3>Synchronisation iPhone ↔ PC</h3>

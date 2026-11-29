@@ -271,12 +271,11 @@ const kwTerm = kws => '(' + kws.map(k => '"' + k.replace(/"/g, '') + '"[tiab]').
 
 /* ---------- Message du jour ---------- */
 async function buildDigest(env) {
-  const kws = env.KV ? (await env.KV.get('keywords', 'json')) || [] : [];
-  const [total, high, kw] = await Promise.all([
+  const [total, high] = await Promise.all([
     pubCount(env, PUBMED_TERM, 1),
-    pubCount(env, PUBMED_TERM + ' AND ' + HIGH_EVIDENCE, 1),
-    kws.length ? pubCount(env, PUBMED_TERM + ' AND ' + kwTerm(kws), 1) : Promise.resolve(0)
+    pubCount(env, PUBMED_TERM + ' AND ' + HIGH_EVIDENCE, 1)
   ]);
+  const kw = 0;
   let reg = 0;
   try {
     const d = await getReg(env, 7, false);
@@ -286,9 +285,8 @@ async function buildDigest(env) {
   if (total) parts.push(total + (total > 1 ? ' nouvelles publications' : ' nouvelle publication') +
     (high ? ', dont ' + high + (high > 1 ? ' recommandations ou méta-analyses' : ' recommandation ou méta-analyse') : ''));
   else parts.push('Pas de nouvelle publication indexée depuis hier');
-  if (kw) parts.push(kw + ' sur vos mots-clés');
   if (reg) parts.push(reg + (reg > 1 ? ' textes réglementaires' : ' texte réglementaire'));
-  const digest = { title: 'DOSE · Veille d’Anesthésie', body: parts.join(' · ') + '.', at: Date.now(), total, high, kw, reg };
+  const digest = { title: 'DOSE · Veille d’Anesthésie', body: parts.join(' · ') + '.', parts, at: Date.now(), total, high, kw, reg };
   if (env.KV) await env.KV.put('digest', JSON.stringify(digest));
   return digest;
 }
@@ -305,14 +303,31 @@ async function vapidHeader(env, endpoint) {
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(head + '.' + claims));
   return 'vapid t=' + head + '.' + claims + '.' + b64u(sig) + ', k=' + env.VAPID_PUBLIC_KEY;
 }
+async function personalDigest(env, base, kws, memo) {
+  const key = kws.map(k => k.toLowerCase()).sort().join('|');
+  if (!memo.has(key)) memo.set(key, pubCount(env, PUBMED_TERM + ' AND ' + kwTerm(kws), 1).catch(() => 0));
+  const kw = await memo.get(key);
+  if (!kw) return null;
+  const parts = (base.parts || [base.body.replace(/\.$/, '')]).slice();
+  parts.splice(1, 0, kw + ' sur vos mots-clés');
+  return Object.assign({}, base, { body: parts.join(' · ') + '.', kw });
+}
 async function sendPushAll(env) {
   if (!env.KV || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return { sent: 0, removed: 0, failed: 0 };
+  const base = (await env.KV.get('digest', 'json')) || await buildDigest(env);
+  const memo = new Map();
   let sent = 0, removed = 0, failed = 0, cursor;
   do {
     const page = await env.KV.list({ prefix: 'sub:', cursor });
     for (const k of page.keys) {
       const sub = await env.KV.get(k.name, 'json');
       if (!sub || !sub.endpoint) continue;
+      const id = k.name.slice(4);
+      const kws = Array.isArray(sub.keywords) ? sub.keywords : [];
+      const own = kws.length ? await personalDigest(env, base, kws, memo) : null;
+      if (own) await env.KV.put('digest:' + id, JSON.stringify(own), { expirationTtl: 2 * 86400 });
+      else if (sub.hadDigest) await env.KV.delete('digest:' + id);
+      if (!!own !== !!sub.hadDigest) await env.KV.put(k.name, JSON.stringify(Object.assign(sub, { hadDigest: !!own })));
       try {
         const r = await fetch(sub.endpoint, { method: 'POST',
           headers: { 'Authorization': await vapidHeader(env, sub.endpoint), 'TTL': '43200', 'Urgency': 'normal', 'Content-Length': '0' } });
@@ -590,6 +605,20 @@ function sameSecret(a, b) {
   for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] || 0) ^ (y[i] || 0);
   return diff === 0;
 }
+const PUBLIC_ROUTES = /^\/(brief|reglementation|resume|chat|translate)$/;
+// L'app publiée envoie toujours son origine ; les autres sites sont refusés.
+function fromApp(req, env) {
+  const origin = req.headers.get('Origin') || '';
+  const allowed = (env.ALLOWED_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
+  return !!origin && allowed.includes(origin);
+}
+// Limite par appareil (adresse IP) : Rate Limiting de Cloudflare, gratuit, sans écriture KV.
+async function allowed(req, env, p) {
+  const ip = req.headers.get('CF-Connecting-IP') || 'local';
+  const rl = /^\/(resume|chat)$/.test(p) ? env.RL_AI : env.RL;
+  if (!rl) return true;
+  try { return (await rl.limit({ key: ip })).success; } catch (e) { return true; }
+}
 const authed = (req, env) => !!env.APP_TOKEN && sameSecret(req.headers.get('X-App-Token'), env.APP_TOKEN);
 async function readJSON(req, max) {
   const raw = await req.text();
@@ -607,10 +636,30 @@ async function route(req, env, url) {
   if (p === '/setup.js' && m === 'GET') return page(SETUP_JS, 'text/javascript; charset=utf-8');
   if (p === '/vapid' && m === 'GET') return json({ publicKey: env.VAPID_PUBLIC_KEY || '' });
   if (p === '/digest' && m === 'GET') {
-    const d = env.KV && await env.KV.get('digest', 'json');
+    const id = (url.searchParams.get('id') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+    const d = env.KV && ((id && await env.KV.get('digest:' + id, 'json')) || await env.KV.get('digest', 'json'));
     return json(d || { title: 'DOSE · Veille d’Anesthésie', body: 'De nouvelles publications vous attendent.' });
   }
-  if (!authed(req, env)) return json({ error: 'code d’accès invalide' }, 401);
+  const admin = authed(req, env);
+  // Fonctions ouvertes à tous les utilisateurs de l'app (sans code d'accès) :
+  // réservées à l'app publiée (en-tête Origin) et limitées par appareil.
+  if (!admin && PUBLIC_ROUTES.test(p)) {
+    if (!fromApp(req, env)) return json({ error: 'accès réservé à l’app DOSE' }, 403);
+    if (!(await allowed(req, env, p))) return json({ error: 'trop de demandes, réessayez dans une minute' }, 429);
+    if (p === '/brief' && m === 'GET') return json(await buildBrief(env, false));
+    if (p === '/reglementation' && m === 'GET') {
+      const days = Math.min(90, Math.max(1, Math.floor(+url.searchParams.get('days') || 30)));
+      return json(await getReg(env, days, false));
+    }
+    if (p === '/resume' && m === 'POST') return json({ summary: await aiResume(env, await readJSON(req, 20000)) });
+    if (p === '/chat' && m === 'POST') return json({ reply: await chatRoute(env, await readJSON(req, 80000)) });
+    if (p === '/translate' && m === 'POST') return json({ translations: await translateRoute(env, await readJSON(req, 120000)) });
+  }
+  if (!admin && !/^\/(subscribe|sync\/)/.test(p)) return json({ error: 'code d’accès invalide' }, 401);
+  if (/^\/(subscribe|sync\/)/.test(p)) {
+    if (!admin && !fromApp(req, env)) return json({ error: 'accès réservé à l’app DOSE' }, 403);
+    if (!(await allowed(req, env, p))) return json({ error: 'trop de demandes, réessayez dans une minute' }, 429);
+  }
 
   if (p === '/status') return json(statusOf(env));
   if (p === '/setup/vapid') return json(await newVapidKeys());
@@ -638,13 +687,18 @@ async function route(req, env, url) {
   if (p === '/subscribe' && m === 'POST') {
     const b = await readJSON(req, 8000), sub = b.subscription || {};
     if (!/^https:\/\//.test(sub.endpoint || '') || sub.endpoint.length > 1000) return json({ error: 'abonnement invalide' }, 400);
-    await env.KV.put('sub:' + await sha(sub.endpoint), JSON.stringify({ endpoint: sub.endpoint, keys: sub.keys || {}, at: Date.now() }));
-    if (Array.isArray(b.keywords)) await env.KV.put('keywords', JSON.stringify(b.keywords.map(String).map(s => s.slice(0, 80)).slice(0, 50)));
-    return json({ ok: true });
+    const keys = sub.keys || {};
+    if (typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string' || keys.p256dh.length > 200 || keys.auth.length > 100) return json({ error: 'abonnement invalide' }, 400);
+    const kws = (Array.isArray(b.keywords) ? b.keywords : []).map(String).map(s => s.trim().slice(0, 80)).filter(Boolean).slice(0, 30);
+    const id = await sha(sub.endpoint);
+    const prev = await env.KV.get('sub:' + id, 'json');
+    await env.KV.put('sub:' + id, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth },
+      keywords: kws, hadDigest: !!(prev && prev.hadDigest), at: Date.now() }));
+    return json({ ok: true, id });
   }
   if (p === '/subscribe' && m === 'DELETE') {
     const b = await readJSON(req, 4000).catch(() => ({}));
-    if (b.endpoint) await env.KV.delete('sub:' + await sha(String(b.endpoint)));
+    if (b.endpoint) { const id = await sha(String(b.endpoint)); await env.KV.delete('sub:' + id); await env.KV.delete('digest:' + id); }
     return json({ ok: true });
   }
   const sm = p.match(/^\/sync\/([A-Za-z0-9-]{8,64})$/);
