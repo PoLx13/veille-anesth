@@ -74,7 +74,7 @@ app.js                le code de l’application (JavaScript sans dépendance)
 logo-dose*.jpg        logo DOSE (versions ordinateur et téléphone)
 sw.js                 service worker : hors ligne et notifications
 manifest.json         installation sur l’écran d’accueil
-hero.jpg, brief.jpg   illustrations (moniteur, scialytique), dessinées pour l’app
+brief.jpg             illustration du point du jour (scialytique), dessinée pour l’app
 icon-*.png            icônes (tracé de capnogramme)
 serveur/worker.js     serveur facultatif (Cloudflare Worker)
 serveur/wrangler.toml configuration pour un déploiement en ligne de commande

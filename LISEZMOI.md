@@ -10,7 +10,6 @@ Application web installable sur iPhone (PWA) pour la veille bibliographique et r
 | `logo-dose.jpg`, `logo-dose-m.jpg` | logo DOSE (ordinateur / téléphone) |
 | `sw.js` | service worker : ouverture hors ligne et notifications |
 | `manifest.json`, `icon-*.png` | installation sur l'écran d'accueil |
-| `hero.jpg` | image floutée du bandeau (moniteur d'anesthésie, 20 Ko) |
 | `brief.jpg` | photo du « point du jour » (scialytique, 8 Ko) |
 | `serveur/worker.js` | serveur facultatif (Cloudflare Worker) |
 | `serveur/wrangler.toml` | configuration pour un déploiement en ligne de commande |

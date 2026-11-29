@@ -96,7 +96,7 @@ const doiKey = d => (d || '').toLowerCase();
 const MONTHS = 'JanFebMarAprMayJunJulAugSepOctNovDec';
 const monthIdx = m => /^\d+$/.test(m) ? +m - 1 : MONTHS.indexOf((m || '').slice(0, 3)) / 3;
 
-let state = { days: 7, type: 'all', source: 'all', topic: 'all', items: [], status: {}, fetchedAt: null, q: '', view: 'feed',
+let state = { days: 1, type: 'all', source: 'all', topic: 'all', items: [], status: {}, fetchedAt: null, q: '', view: 'feed',
   sort: 'date', favSt: 'all', reg: null, regAt: null };
 let cfg = Object.assign({ keywords: [], ncbiKey: '', server: '', token: '', syncCode: '' },
   (() => { try { return JSON.parse(localStorage.getItem('veille:cfg') || '{}'); } catch (e) { return {}; } })());
@@ -669,6 +669,7 @@ function updateStars(it) {
 }
 async function handleAct(e) {
   if (e.target.closest('[data-open-settings]')) { openSettings(); return; }
+  if (e.target.closest('[data-open-legal]')) { openSheet('#legal'); return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const it = shown[+b.dataset.i];
@@ -1279,6 +1280,13 @@ async function sendChat(text) {
   drawChat();
 }
 $('#robotBtn').addEventListener('click', openChat);
+// Avertissement : depuis le pied de page et depuis la fenêtre de Morphée.
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-open-legal]') || e.target.closest('#list, #rBody, #brief')) return;
+  const open = document.querySelector('.sheet:not([hidden])');
+  if (open && open.id !== 'legal') open.hidden = true;
+  openSheet('#legal');
+});
 $('#chatForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#chatIn').value; $('#chatIn').value = ''; sendChat(v); });
 $('#chatIn').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && matchMedia('(hover: hover)').matches) { e.preventDefault(); $('#chatForm').requestSubmit(); }
