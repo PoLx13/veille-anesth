@@ -201,25 +201,32 @@ Pas de titre, pas de puces, pas de Markdown.`;
    Modèle par défaut : Gemma 4 (Google), disponible sur l'offre gratuite. */
 const DEFAULT_AI_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const aiReady = env => !!(env.AI && typeof env.AI.run === 'function');
+// Gemma 4 est un modèle « à réflexion » : il réfléchit (reasoning_content) avant de rédiger (content).
+// On lui demande de ne pas réfléchir, et on lui laisse de toute façon assez de place pour finir sa réponse.
+const textOf = r => typeof r === 'string' ? r
+  : (r && (typeof r.response === 'string' ? r.response
+    : r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content)) || '';
 async function llm(env, system, user, maxTokens) {
   if (!aiReady(env)) throw Object.assign(new Error('IA non configurée sur le serveur (liaison Workers AI « AI »)'), { status: 501 });
-  let r;
-  try {
-    r = await env.AI.run(env.AI_MODEL || DEFAULT_AI_MODEL, {
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      max_tokens: maxTokens || 400, temperature: 0.2
-    });
-  } catch (e) {
-    const m = String(e && e.message || e);
-    if (/neuron|quota|limit|429|4006/i.test(m)) throw Object.assign(new Error('quota gratuit d’IA du jour atteint, réessayez demain'), { status: 429 });
-    throw new Error('IA : ' + m.slice(0, 200));
-  }
-  // Selon le modèle, la réponse est { response } ou au format OpenAI { choices: [...] }.
-  const text = typeof r === 'string' ? r
-    : (r && (typeof r.response === 'string' ? r.response
-      : r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content)) || '';
-  if (!String(text).trim()) throw new Error('IA : réponse vide ' + JSON.stringify(r).slice(0, 600));
-  return String(text).replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
+  const model = env.AI_MODEL || DEFAULT_AI_MODEL;
+  const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
+  const run = async (budget, noThink) => {
+    const inp = { messages, max_completion_tokens: budget, temperature: 0.2 };
+    if (noThink) inp.chat_template_kwargs = { enable_thinking: false };
+    try { return await env.AI.run(model, inp); }
+    catch (e) {
+      const m = String(e && e.message || e);
+      if (/neuron|quota|daily|4006|429/i.test(m)) throw Object.assign(new Error('quota gratuit d’IA du jour atteint, réessayez demain'), { status: 429 });
+      if (noThink) return run(budget, false);           // réglage refusé : on relance sans lui
+      throw new Error('IA : ' + m.slice(0, 200));
+    }
+  };
+  const base = Math.max(2500, (maxTokens || 400) * 4);
+  let r = await run(base, true);
+  if (!String(textOf(r)).trim()) r = await run(base * 2, false);   // réflexion trop longue : plus de place
+  const text = String(textOf(r)).trim();
+  if (!text) throw new Error('IA : réponse vide (réflexion trop longue)');
+  return text.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
 }
 async function aiResume(env, body) {
   if (!aiReady(env)) throw Object.assign(new Error('IA non configurée sur le serveur'), { status: 501 });
