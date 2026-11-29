@@ -1,4 +1,4 @@
-# Guide de déploiement : Veille d’Anesthésie
+# Guide de déploiement : DOSE · Veille d’Anesthésie
 
 Deux parties, toutes deux gratuites :
 
@@ -35,10 +35,10 @@ Comptez 15 minutes pour A et 30 minutes pour B (hors délais d'activation des co
 2. **Storage & databases → Workers KV → Create** → nom `veille-kv`, puis reportez son identifiant dans `serveur/wrangler.toml` (`kv_namespaces`).
 3. Adaptez `ALLOWED_ORIGIN` et `VAPID_SUBJECT` dans `wrangler.toml` à votre adresse GitHub Pages, puis envoyez sur GitHub.
 4. **Workers & Pages → Create → Connect GitHub** → autorisez l'application Cloudflare (sur ce seul dépôt), choisissez le dépôt, puis dans *Advanced settings* : **Path** `/serveur`. Désactivez les *Preview builds*, puis lancez **Deploy**.
-5. Ajoutez le secret **`APP_TOKEN`** : un code long, au moins 20 caractères, à garder pour vous.
+5. Ajoutez le secret **`APP_TOKEN`** : un code d'au moins 16 caractères. La page `/setup` signale un code trop court.
 
 ### B5. Vérifier
-Ouvrez `https://veille-anesth.VOTRE-COMPTE.workers.dev/setup?token=VOTRE_APP_TOKEN`. La page indique ce qui est configuré et propose des boutons de test.
+Ouvrez `https://veille-anesth.VOTRE-COMPTE.workers.dev/setup` et saisissez votre code d'accès dans le champ prévu. Le code n'est jamais mis dans l'adresse. La page indique ce qui est configuré et propose des boutons de test.
 
 Puis, dans l'app : **roue dentée → Serveur de veille** → collez l'adresse du Worker et le code → **Tester la connexion**.
 
@@ -47,10 +47,11 @@ Puis, dans l'app : **roue dentée → Serveur de veille** → collez l'adresse d
 ## C. Activer chaque fonction (au choix)
 
 ### Notifications du matin
-1. La page `/setup` affiche **deux clés générées pour vous**. Ajoutez-les comme **secrets** : `VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY`.
+1. Sur la page `/setup`, cliquez sur **« Générer des clés de notification »** : deux clés s'affichent. Ajoutez-les comme **secrets** : `VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY`.
 2. `VAPID_SUBJECT` est déjà défini dans `wrangler.toml` (adresse de l'app).
 3. Sur l'iPhone, ouvrez l'app **depuis l'icône de l'écran d'accueil** (c'est obligatoire sous iOS). Allez dans **Réglages → Notifications → Activer**, puis acceptez.
 4. Test : bouton « Envoyer une notification maintenant » sur `/setup`.
+   ⚠️ Chaque clic sur « Générer » produit une nouvelle paire : copiez les deux valeurs du même affichage.
 
 ### « Le point du jour » et « L'essentiel » (IA gratuite)
 Rien à faire : le serveur utilise **Workers AI**, l'IA intégrée à Cloudflare, via la liaison `AI` déclarée dans `serveur/wrangler.toml`.

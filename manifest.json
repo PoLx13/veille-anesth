@@ -1,7 +1,7 @@
 {
-  "name": "Veille d’Anesthésie",
-  "short_name": "Veille d’Anesth.",
-  "description": "Nouvelles publications en anesthésie : PubMed, grandes revues et preprints.",
+  "name": "DOSE · Veille d’Anesthésie",
+  "short_name": "DOSE",
+  "description": "DOSE, Daily Updates on Scientific Evidence : veille bibliographique et réglementaire en anesthésie.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

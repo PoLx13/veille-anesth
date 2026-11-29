@@ -3,8 +3,8 @@
    Les données (PubMed, Crossref, Europe PMC) ne passent pas par ici :
    elles sont gardées par la page elle-même (localStorage).
    Changer VERSION à chaque mise à jour du code pour forcer le rafraîchissement. */
-const VERSION = 'veille-v10';
-const SHELL = ['./', 'index.html', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'hero.jpg', 'brief.jpg'];
+const VERSION = 'veille-v11';
+const SHELL = ['./', 'index.html', 'app.js', 'manifest.json', 'fonts/dose-gothic.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'hero.jpg', 'brief.jpg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -45,7 +45,7 @@ async function serverUrl() {
 
 self.addEventListener('push', e => {
   e.waitUntil((async () => {
-    let title = 'Veille d’Anesthésie', body = 'Nouvelles publications disponibles.';
+    let title = 'DOSE · Veille d’Anesthésie', body = 'Nouvelles publications disponibles.';
     try {
       if (e.data) {
         const d = e.data.json();

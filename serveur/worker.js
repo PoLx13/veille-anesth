@@ -8,7 +8,8 @@
      /vapid /subscribe Notifications (Web Push) ; /digest = message du jour
      /keywords         Mots-clés surveillés (utilisés dans la notification)
      /sync/<code>      Synchronisation des articles À lire entre appareils
-     /status           État de la configuration ; /setup = page d'aide
+     /translate        Traduction anglais → français par l'IA gratuite
+     /status           État de la configuration ; /setup = page d'aide (code saisi dans la page)
    Tâches planifiées (Cron Triggers) :
      « 30 6 * * * »  chaque matin : calcule le message du jour et l'envoie
      « 0 7 * * 1 »   chaque lundi : e-mail des 10 articles marquants
@@ -74,7 +75,6 @@ function cors(env, req) {
     'Access-Control-Allow-Headers': 'Content-Type, X-App-Token', 'Access-Control-Max-Age': '86400', 'Vary': 'Origin' };
 }
 const json = (data, status, h) => new Response(JSON.stringify(data), { status: status || 200, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, h) });
-const authed = (req, env, url) => !!env.APP_TOKEN && (req.headers.get('X-App-Token') === env.APP_TOKEN || (url && url.searchParams.get('token') === env.APP_TOKEN));
 
 /* ---------- Réglementation : Légifrance (PISTE) ---------- */
 async function pisteToken(env) {
@@ -273,7 +273,7 @@ async function buildDigest(env) {
   else parts.push('Pas de nouvelle publication indexée depuis hier');
   if (kw) parts.push(kw + ' sur vos mots-clés');
   if (reg) parts.push(reg + (reg > 1 ? ' textes réglementaires' : ' texte réglementaire'));
-  const digest = { title: 'Veille d’Anesthésie', body: parts.join(' · ') + '.', at: Date.now(), total, high, kw, reg };
+  const digest = { title: 'DOSE · Veille d’Anesthésie', body: parts.join(' · ') + '.', at: Date.now(), total, high, kw, reg };
   if (env.KV) await env.KV.put('digest', JSON.stringify(digest));
   return digest;
 }
@@ -355,7 +355,7 @@ const BRIEF_SYSTEM = `Tu rédiges « Le point du jour » d'une application de ve
 On te fournit une liste numérotée de documents récents (articles avec leur résumé, textes réglementaires ou recommandations).
 Choisis les 2 ou 3 éléments les plus marquants pour la pratique (études solides, recommandations, avancées technologiques ou réglementaires) et réponds UNIQUEMENT par un objet JSON :
 {"resume": "2 ou 3 phrases courtes, en français, sur ce qui est nouveau, en citant les numéros des documents entre crochets, ex. [2]",
- "bloc": "1 ou 2 phrases : ce que cela peut changer concrètement pour nous au bloc ou en SSPI. Si rien ne change la pratique, dis-le simplement.",
+ "bloc": "1 ou 2 phrases concrètes et actionnables pour l'équipe au bloc ou en SSPI, en commençant par un verbe (ex. « Penser à… », « À discuter en staff : … », « Rien à changer pour l'instant : … »). Pas de formule vague du type « options optimisées ».",
  "refs": [numéros des documents cités]}
 Notre bloc ne pratique ni l'obstétrique, ni la chirurgie cardiaque, ni la neurochirurgie : ne retiens un document de ces domaines que si son enseignement est clairement transposable à notre pratique (chirurgie programmée et ambulatoire, ALR, SSPI).
 Règles : au total 5 phrases au maximum ; n'utilise que les informations des documents fournis, sans rien inventer ; reste prudent (une seule étude ne change pas une recommandation) ; pas de Markdown.`;
@@ -403,7 +403,7 @@ async function sendWeeklyEmail(env) {
   const fr = await frTitles(env, top.map(x => x.title));
   const week = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
   const html = '<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#13262B">' +
-    '<h1 style="font-size:22px;margin:0 0 4px">Veille d’Anesthésie</h1><p style="color:#5B6F73;margin:0 0 18px">Les 10 articles marquants de la semaine · ' + week + '</p>' +
+    '<h1 style="font-size:22px;margin:0 0 4px">DOSE · Veille d’Anesthésie</h1><p style="color:#5B6F73;margin:0 0 18px">Les 10 articles marquants de la semaine · ' + week + '</p>' +
     (top.length ? top.map((x, i) => '<div style="padding:12px 0;border-top:1px solid #D3DEDC">' +
       '<div style="font-size:12px;color:#5B6F73">' + (x.label ? '<b style="color:#B86E00">' + x.label + '</b> · ' : '') + escHtml(x.journal) + ' · ' + escHtml(x.date) + '</div>' +
       '<a href="https://pubmed.ncbi.nlm.nih.gov/' + x.id + '/" style="color:#0E5A5A;font-weight:600;font-size:16px;text-decoration:none">' + escHtml(x.title) + '</a>' +
@@ -412,55 +412,142 @@ async function sendWeeklyEmail(env) {
     '<p style="font-size:12px;color:#5B6F73;margin-top:18px">Sélection automatique (niveau de preuve, revue, vos mots-clés). Titres français traduits automatiquement.</p></div>';
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST', headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.EMAIL_FROM || 'Veille d’Anesthésie <onboarding@resend.dev>', to: env.EMAIL_TO.split(',').map(s => s.trim()),
-      subject: 'Veille d’Anesthésie : les 10 articles de la semaine', html })
+    body: JSON.stringify({ from: env.EMAIL_FROM || 'DOSE Veille <onboarding@resend.dev>', to: env.EMAIL_TO.split(',').map(s => s.trim()),
+      subject: 'DOSE · les 10 articles de la semaine en anesthésie', html })
   });
   if (!r.ok) throw new Error('Resend : erreur ' + r.status + ' ' + (await r.text()).slice(0, 200));
   return { sent: top.length };
 }
 
-/* ---------- Page d'aide /setup ---------- */
+/* ---------- Page d'aide /setup ----------
+   La page est publique mais ne contient aucun secret : le code d'accès se saisit dans un champ,
+   et chaque action est envoyée avec l'en-tête X-App-Token (jamais dans l'adresse). */
 function statusOf(env) {
-  return { kv: !!env.KV, token: !!env.APP_TOKEN, legifrance: !!(env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET), rss: true,
+  return { kv: !!env.KV, token: !!env.APP_TOKEN, tokenWeak: !!env.APP_TOKEN && String(env.APP_TOKEN).length < 16,
+    legifrance: !!(env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET), rss: true,
     ai: aiReady(env), push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), email: !!(env.RESEND_API_KEY && env.EMAIL_TO) };
 }
-async function setupPage(env, url) {
-  const s = statusOf(env), tok = encodeURIComponent(url.searchParams.get('token') || '');
-  const row = (ok, l, help) => '<li>' + (ok ? '✅ ' : '⬜ ') + '<b>' + l + '</b>' + (ok ? '' : ' : ' + help) + '</li>';
-  const keys = s.push ? '' : await newVapidKeys();
-  const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Serveur de veille</title>' +
-    '<body style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#13262B">' +
-    '<h1>Serveur de veille anesthésie</h1><ul style="list-style:none;padding:0">' +
-    row(s.kv, 'Stockage KV', 'liez un espace de noms KV sous le nom « KV »') +
-    row(s.legifrance, 'Journal officiel', 'secrets PISTE_CLIENT_ID et PISTE_CLIENT_SECRET') +
-    row(s.ai, 'Point du jour et L’essentiel (IA gratuite Workers AI)', 'liaison Workers AI « AI » (voir wrangler.toml)') +
-    row(s.push, 'Notifications', 'secrets VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY (voir ci-dessous)') +
-    row(s.email, 'E-mail hebdomadaire', 'secret RESEND_API_KEY et variable EMAIL_TO') + '</ul>' +
-    (keys ? '<h2>Clés de notification générées pour vous</h2><p>Copiez-les comme <b>secrets</b> du Worker (elles ne sont affichées qu’une fois ; rechargez la page pour en obtenir d’autres).</p>' +
-      '<pre style="white-space:pre-wrap;word-break:break-all;background:#EEF3F2;padding:12px;border-radius:10px">VAPID_PUBLIC_KEY = ' + keys.VAPID_PUBLIC_KEY + '\nVAPID_PRIVATE_KEY = ' + keys.VAPID_PRIVATE_KEY + '</pre>' : '') +
-    '<h2>Tests</h2><ul>' +
-    '<li><a href="/setup/digest?token=' + tok + '">Calculer le message du jour</a></li>' +
-    '<li><a href="/setup/push?token=' + tok + '">Envoyer une notification maintenant</a></li>' +
-    '<li><a href="/setup/email?token=' + tok + '">Envoyer l’e-mail hebdomadaire maintenant</a></li>' +
-    '<li><a href="/setup/reg?token=' + tok + '">Tester la réglementation (30 jours)</a></li>' +
-    '<li><a href="/setup/brief?token=' + tok + '">Régénérer le point du jour</a></li></ul></body>';
-  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+const SETUP_HTML = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Serveur DOSE</title>
+<style>body{font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#13262B}
+input{font:inherit;padding:10px 12px;border:1px solid #c9d6d4;border-radius:10px;width:100%;box-sizing:border-box}
+button{font:inherit;padding:9px 14px;border-radius:10px;border:1px solid #c9d6d4;background:#fff;cursor:pointer;margin:4px 6px 4px 0}
+pre{white-space:pre-wrap;word-break:break-all;background:#EEF3F2;padding:12px;border-radius:10px}ul{list-style:none;padding:0}
+.hidden{display:none}</style>
+<h1>Serveur DOSE · Veille d’Anesthésie</h1>
+<form id="f"><p>Code d’accès (APP_TOKEN) :</p><input id="t" type="password" autocomplete="current-password" required><p><button>Se connecter</button></p></form>
+<div id="panel" class="hidden"><h2>État</h2><ul id="st"></ul>
+<h2>Actions</h2>
+<button data-a="/setup/vapid">Générer des clés de notification</button>
+<button data-a="/setup/push">Envoyer une notification maintenant</button>
+<button data-a="/setup/brief">Régénérer le point du jour</button>
+<button data-a="/setup/reg">Tester la réglementation (30 jours)</button>
+<button data-a="/setup/email">Envoyer l’e-mail hebdomadaire maintenant</button>
+<button data-a="/setup/digest">Calculer le message du jour</button>
+<h2>Résultat</h2><pre id="out">—</pre></div>
+<script src="/setup.js"></script></html>`;
+const SETUP_JS = `"use strict";
+let tok = '';
+const $ = s => document.querySelector(s);
+async function call(path) {
+  const r = await fetch(path, { method: 'POST', headers: { 'X-App-Token': tok } });
+  const d = await r.json().catch(() => ({ error: 'réponse illisible' }));
+  if (!r.ok) throw new Error(d.error || ('erreur ' + r.status));
+  return d;
+}
+$('#f').addEventListener('submit', async e => {
+  e.preventDefault(); tok = $('#t').value.trim();
+  try {
+    const s = await call('/status');
+    const row = (ok, l, help) => { const li = document.createElement('li'); li.textContent = (ok ? '✅ ' : '⬜ ') + l + (ok ? '' : ' : ' + help); return li; };
+    const ul = $('#st'); ul.textContent = '';
+    [[s.kv, 'Stockage KV', 'liaison KV absente'], [s.ai, 'IA gratuite (point du jour, L’essentiel, traductions)', 'liaison Workers AI « AI » absente'],
+     [s.push, 'Notifications', 'ajoutez les secrets VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY (bouton « Générer des clés »)'],
+     [s.legifrance, 'Journal officiel', 'secrets PISTE_CLIENT_ID et PISTE_CLIENT_SECRET'],
+     [s.email, 'E-mail hebdomadaire', 'secrets RESEND_API_KEY et EMAIL_TO'],
+     [!s.tokenWeak, 'Code d’accès robuste', 'moins de 16 caractères : choisissez un code plus long']].forEach(x => ul.appendChild(row(...x)));
+    $('#f').classList.add('hidden'); $('#panel').classList.remove('hidden');
+  } catch (err) { alert('Connexion refusée : ' + err.message); }
+});
+document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', async () => {
+  $('#out').textContent = 'En cours…';
+  try {
+    const d = await call(b.dataset.a);
+    $('#out').textContent = d.VAPID_PUBLIC_KEY
+      ? 'Copiez ces deux valeurs comme SECRETS du Worker (Settings → Variables and Secrets), puis cliquez Deploy :\\n\\nVAPID_PUBLIC_KEY\\n' + d.VAPID_PUBLIC_KEY + '\\n\\nVAPID_PRIVATE_KEY\\n' + d.VAPID_PRIVATE_KEY + '\\n\\nAttention : chaque clic génère une nouvelle paire.'
+      : JSON.stringify(d, null, 2);
+  } catch (err) { $('#out').textContent = 'Erreur : ' + err.message; }
+}));`;
+const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
+const page = (body, type, csp) => new Response(body, { headers: Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' },
+  csp ? { 'Content-Security-Policy': csp } : {}) });
+
+/* ---------- Traduction par l'IA gratuite ---------- */
+const TR_SYSTEM = `Tu es traducteur médical spécialisé en anesthésie-réanimation. Traduis de l'anglais vers le français chaque texte du tableau JSON fourni, dans le même ordre.
+Règles :
+- Français médical naturel, tel qu'écrit dans les revues et recommandations françaises (SFAR, Anesthésie & Réanimation).
+- Conserve exactement les chiffres, unités, pourcentages et statistiques ; écris « IC à 95 % », « p < 0,001 » avec la virgule décimale française.
+- Médicaments en DCI française : noradrénaline, éphédrine, néostigmine, rémimazolam, kétamine, eskétamine, dexmédétomidine, ropivacaïne, bupivacaïne, lidocaïne, sugammadex, rocuronium.
+- Termes consacrés : emergence delirium = agitation au réveil ; PACU / post-anesthesia care unit = SSPI ; nerve block = bloc nerveux ; plane block = bloc de plan ; erector spinae plane block = bloc du plan des érecteurs du rachis (ESP) ; spinal anesthesia = rachianesthésie ; epidural = péridurale ; neuraxial = périmédullaire ; postoperative nausea and vomiting (PONV) = nausées et vomissements postopératoires (NVPO) ; neuromuscular blockade = curarisation ; residual neuromuscular blockade = curarisation résiduelle ; reversal = décurarisation ; induction of anesthesia = induction anesthésique ; randomized controlled trial = essai contrôlé randomisé ; systematic review and meta-analysis = revue systématique et méta-analyse ; airway management = gestion des voies aériennes ; videolaryngoscopy = vidéolaryngoscopie ; intraoperative hypotension = hypotension peropératoire ; enhanced recovery after surgery = réhabilitation améliorée après chirurgie (RAAC).
+- Ne traduis pas les noms d'essais, d'échelles ni les acronymes d'études ; garde les sigles anglais courants entre parenthèses si utile.
+- N'ajoute aucun commentaire.
+Réponds UNIQUEMENT par un tableau JSON de chaînes, de même longueur que l'entrée.`;
+async function aiTranslate(env, texts) {
+  const total = texts.reduce((n, t) => n + t.length, 0);
+  const raw = await llm(env, TR_SYSTEM, JSON.stringify(texts), Math.ceil(total / 2) + 200);
+  const arr = JSON.parse(raw.slice(raw.indexOf('['), raw.lastIndexOf(']') + 1));
+  if (!Array.isArray(arr) || arr.length !== texts.length) throw new Error('longueur');
+  return arr.map(x => String(x == null ? '' : x).trim());
+}
+async function translateRoute(env, body) {
+  const texts = Array.isArray(body.texts) ? body.texts.map(t => String(t || '').slice(0, 5000)) : [];
+  if (!texts.length || texts.length > 40) throw Object.assign(new Error('1 à 40 textes'), { status: 400 });
+  if (texts.reduce((n, t) => n + t.length, 0) > 16000) throw Object.assign(new Error('textes trop longs'), { status: 413 });
+  try { return await aiTranslate(env, texts); }
+  catch (e) {
+    if (e.status === 429 || e.status === 501) throw e;
+    // Réponse mal formée : on retente par petits paquets.
+    const out = [];
+    for (let i = 0; i < texts.length; i += 6) {
+      const part = texts.slice(i, i + 6);
+      try { out.push(...await aiTranslate(env, part)); }
+      catch (e2) { if (e2.status) throw e2; out.push(...part.map(() => '')); }
+    }
+    return out;
+  }
+}
+
+/* ---------- Sécurité des requêtes ---------- */
+function sameSecret(a, b) {
+  const x = enc.encode(String(a || '')), y = enc.encode(String(b || ''));
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] || 0) ^ (y[i] || 0);
+  return diff === 0;
+}
+const authed = (req, env) => !!env.APP_TOKEN && sameSecret(req.headers.get('X-App-Token'), env.APP_TOKEN);
+async function readJSON(req, max) {
+  const raw = await req.text();
+  if (raw.length > (max || 64000)) throw Object.assign(new Error('données trop volumineuses'), { status: 413 });
+  try { return raw ? JSON.parse(raw) : {}; } catch (e) { throw Object.assign(new Error('requête mal formée'), { status: 400 }); }
 }
 
 /* ---------- Routes ---------- */
 async function route(req, env, url) {
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method;
-  if (p === '/' ) return json({ ok: true, service: 'veille-anesthesie' });
+  if (p === '/' ) return json({ ok: true, service: 'dose-veille-anesthesie' });
+  if (p === '/setup' && m === 'GET') return page(SETUP_HTML, 'text/html; charset=utf-8',
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+  if (p === '/setup.js' && m === 'GET') return page(SETUP_JS, 'text/javascript; charset=utf-8');
   if (p === '/vapid' && m === 'GET') return json({ publicKey: env.VAPID_PUBLIC_KEY || '' });
   if (p === '/digest' && m === 'GET') {
     const d = env.KV && await env.KV.get('digest', 'json');
-    return json(d || { title: 'Veille d’Anesthésie', body: 'De nouvelles publications vous attendent.' });
+    return json(d || { title: 'DOSE · Veille d’Anesthésie', body: 'De nouvelles publications vous attendent.' });
   }
-  if (!authed(req, env, p.startsWith('/setup') ? url : null)) return json({ error: 'code d’accès invalide' }, 401);
+  if (!authed(req, env)) return json({ error: 'code d’accès invalide' }, 401);
 
   if (p === '/status') return json(statusOf(env));
-  if (p === '/setup') return setupPage(env, url);
+  if (p === '/setup/vapid') return json(await newVapidKeys());
   if (p === '/setup/digest') return json(await buildDigest(env));
   if (p === '/setup/push') { await buildDigest(env); return json(await sendPushAll(env)); }
   if (p === '/setup/email') return json(await sendWeeklyEmail(env));
@@ -469,27 +556,28 @@ async function route(req, env, url) {
   if (p === '/brief' && m === 'GET') return json(await buildBrief(env, false));
 
   if (p === '/reglementation' && m === 'GET') {
-    const days = Math.min(90, Math.max(1, +url.searchParams.get('days') || 30));
+    const days = Math.min(90, Math.max(1, Math.floor(+url.searchParams.get('days') || 30)));
     return json(await getReg(env, days, url.searchParams.get('force') === '1'));
   }
-  if (p === '/resume' && m === 'POST') return json({ summary: await aiResume(env, await req.json()) });
+  if (p === '/resume' && m === 'POST') return json({ summary: await aiResume(env, await readJSON(req, 20000)) });
+  if (p === '/translate' && m === 'POST') return json({ translations: await translateRoute(env, await readJSON(req, 120000)) });
   if (!env.KV) return json({ error: 'stockage KV non configuré sur le serveur' }, 501);
   if (p === '/keywords' && m === 'POST') {
-    const b = await req.json();
-    const kws = (Array.isArray(b.keywords) ? b.keywords : []).map(String).map(s => s.trim()).filter(Boolean).slice(0, 50);
+    const b = await readJSON(req, 8000);
+    const kws = (Array.isArray(b.keywords) ? b.keywords : []).map(String).map(s => s.trim().slice(0, 80)).filter(Boolean).slice(0, 50);
     await env.KV.put('keywords', JSON.stringify(kws));
     return json({ ok: true, keywords: kws });
   }
   if (p === '/subscribe' && m === 'POST') {
-    const b = await req.json(), sub = b.subscription || {};
-    if (!/^https:\/\//.test(sub.endpoint || '')) return json({ error: 'abonnement invalide' }, 400);
+    const b = await readJSON(req, 8000), sub = b.subscription || {};
+    if (!/^https:\/\//.test(sub.endpoint || '') || sub.endpoint.length > 1000) return json({ error: 'abonnement invalide' }, 400);
     await env.KV.put('sub:' + await sha(sub.endpoint), JSON.stringify({ endpoint: sub.endpoint, keys: sub.keys || {}, at: Date.now() }));
-    if (Array.isArray(b.keywords)) await env.KV.put('keywords', JSON.stringify(b.keywords.slice(0, 50)));
+    if (Array.isArray(b.keywords)) await env.KV.put('keywords', JSON.stringify(b.keywords.map(String).map(s => s.slice(0, 80)).slice(0, 50)));
     return json({ ok: true });
   }
   if (p === '/subscribe' && m === 'DELETE') {
-    const b = await req.json().catch(() => ({}));
-    if (b.endpoint) await env.KV.delete('sub:' + await sha(b.endpoint));
+    const b = await readJSON(req, 4000).catch(() => ({}));
+    if (b.endpoint) await env.KV.delete('sub:' + await sha(String(b.endpoint)));
     return json({ ok: true });
   }
   const sm = p.match(/^\/sync\/([A-Za-z0-9-]{8,64})$/);
@@ -497,12 +585,11 @@ async function route(req, env, url) {
     const key = 'sync:' + sm[1];
     if (m === 'GET') return json((await env.KV.get(key, 'json')) || {});
     if (m === 'PUT') {
-      const raw = await req.text();
-      if (raw.length > 3e6) return json({ error: 'données trop volumineuses' }, 413);
-      const b = JSON.parse(raw);
+      const b = await readJSON(req, 3e6);
       const cur = await env.KV.get(key, 'json');
       if (cur && cur.at && b.at && cur.at > b.at) return json({ ok: false, newer: true, at: cur.at });
-      await env.KV.put(key, JSON.stringify({ at: b.at || Date.now(), favs: b.favs || [], keywords: b.keywords || [] }));
+      await env.KV.put(key, JSON.stringify({ at: +b.at || Date.now(), favs: Array.isArray(b.favs) ? b.favs : [],
+        keywords: Array.isArray(b.keywords) ? b.keywords.slice(0, 50) : [] }));
       return json({ ok: true });
     }
   }
@@ -517,7 +604,7 @@ export default {
     try { res = await route(req, env, url); }
     catch (e) { res = json({ error: e.message || 'erreur serveur' }, e.status || 500); }
     const out = new Response(res.body, res);
-    Object.entries(h).forEach(([k, v]) => out.headers.set(k, v));
+    Object.entries(Object.assign({}, SEC_HEADERS, h)).forEach(([k, v]) => out.headers.set(k, v));
     return out;
   },
   async scheduled(event, env, ctx) {

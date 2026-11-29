@@ -1,4 +1,6 @@
-# Veille d’Anesthésie
+# DOSE · Daily Updates on Scientific Evidence
+
+*Veille d’Anesthésie, © by Paul Amigo*
 
 **Une application de veille bibliographique et réglementaire en anesthésie, pensée pour les infirmiers anesthésistes (IADE) et les équipes de bloc.**
 Elle s’installe sur iPhone comme une vraie app (PWA), fonctionne sans compte, et réunit chaque jour les nouvelles publications, recommandations et textes officiels qui comptent pour la pratique au bloc et en SSPI.
@@ -16,12 +18,12 @@ En tête de page, une synthèse de quelques lignes, rédigée chaque matin par I
 - chaque affirmation renvoie à sa source.
 
 ### Publications
-- **Sources** : PubMed, onze grandes revues d’anesthésie (via Crossref, dès leur mise en ligne) et preprints (Europe PMC), sur 7, 14 ou 30 jours.
+- **Sources** : PubMed, onze grandes revues d’anesthésie (via Crossref, dès leur mise en ligne) et preprints (Europe PMC), sur 1, 7, 14 ou 30 jours.
 - **Thèmes** : techniques, ALR, pharmacologie, voies aériennes, SSPI, curarisation, hypotension, ambulatoire, douleur, périopératoire, pédiatrie, réanimation.
 - **Niveau de preuve** affiché en couleur (recommandation, méta-analyse, essai randomisé, observationnel, cas / avis) et **effectif** de l’étude.
 - **Filtres** : source, type d’étude, « Francophone », « Mes mots-clés » ; recherche plein texte.
 - **Tri « Pertinents »** : recommandations et essais des grandes revues sur vos mots-clés en premier.
-- **En français** : titres traduits automatiquement, résumés en version originale, traduite, ou **« L’essentiel »** (trois lignes rédigées par IA).
+- **En français** : titres et résumés traduits par l’IA gratuite du serveur (terminologie d’anesthésie), ou par Google en l’absence de serveur ; **« L’essentiel »** : trois lignes rédigées par IA.
 - Badge **Nouveau** depuis la dernière visite, partage d’un article en un geste.
 
 ### Lecture et suivi
@@ -63,7 +65,9 @@ Un petit serveur **Cloudflare Workers** (`serveur/worker.js`) active le point du
 ## Structure du dépôt
 
 ```
-index.html            l’application (HTML, CSS et JavaScript sans dépendance)
+index.html            la page de l’application (HTML et CSS)
+app.js                le code de l’application (JavaScript sans dépendance)
+fonts/                police du titre DOSE (UnifrakturMaguntia, licence OFL)
 sw.js                 service worker : hors ligne et notifications
 manifest.json         installation sur l’écran d’accueil
 hero.jpg, brief.jpg   illustrations (moniteur, scialytique), dessinées pour l’app
@@ -73,6 +77,11 @@ serveur/wrangler.toml configuration pour un déploiement en ligne de commande
 GUIDE-DEPLOIEMENT.md  mise en ligne pas à pas
 LISEZMOI.md           notes techniques (données stockées, traductions)
 ```
+
+## Sécurité
+- Politique de sécurité du contenu (CSP) : seul le code du site s’exécute, et l’app ne contacte que les services listés.
+- Serveur protégé par un code d’accès, comparé en temps constant, jamais transmis dans une adresse.
+- Modifications du code : uniquement par le propriétaire du dépôt ; le serveur se redéploie depuis la branche `main`.
 
 ## Confidentialité
 - Aucun compte, aucune publicité, aucun traceur.

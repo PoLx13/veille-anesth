@@ -1,11 +1,13 @@
-# Veille d’Anesthésie
+# DOSE · Veille d’Anesthésie
 
 Application web installable sur iPhone (PWA) pour la veille bibliographique et réglementaire en anesthésie.
 
 ## Contenu
 | Fichier | Rôle |
 |---|---|
-| `index.html` | l'application |
+| `index.html` | la page de l'application |
+| `app.js` | le code de l'application |
+| `fonts/` | police du titre DOSE (OFL) |
 | `sw.js` | service worker : ouverture hors ligne et notifications |
 | `manifest.json`, `icon-*.png` | installation sur l'écran d'accueil |
 | `hero.jpg` | image floutée du bandeau (moniteur d'anesthésie, 20 Ko) |
@@ -33,11 +35,12 @@ Application web installable sur iPhone (PWA) pour la veille bibliographique et r
 - Synchronisation iPhone ↔ PC.
 
 ## Données enregistrées sur l'appareil (localStorage)
-`veille4:<jours>` (dernière recherche, 6 h), `veille:favs` (À lire, notes, statuts), `veille:seen` (badge Nouveau),
-`veille:brief` (point du jour), `veille:tr` (traductions), `veille:ai` (synthèses IA), `veille:reg:<jours>` (réglementation, 3 h),
+`veille4:<jours>` (dernière recherche, 6 h ; une seule période gardée), `veille:favs` (À lire, notes, statuts), `veille:seen` (badge Nouveau),
+`veille:brief` (point du jour), `veille:briefFold` (point du jour replié), `veille:tr` et `veille:trai` (traductions), `veille:ai` (synthèses IA), `veille:reg:<jours>` (réglementation, 3 h),
 `veille:cfg` (réglages : mots-clés, clé NCBI, serveur, code de synchronisation), `veille:absLang`, `veille:localAt`.
 Sur iOS, Safari peut effacer ces données si l'app reste plusieurs semaines sans être ouverte. La synchronisation protège contre cette perte.
 
 ## Traductions
-Les traductions passent par Google Traduction (point d'accès public, sans clé), avec MyMemory en secours.
-Ce point d'accès Google n'est pas une API officielle : s'il cesse de répondre, l'app bascule seule sur MyMemory.
+Avec le serveur : IA gratuite de Cloudflare (Gemma 4), avec un glossaire d'anesthésie (SSPI, NVPO, rachianesthésie…).
+Sans serveur ou si l'IA ne répond pas : Google Traduction (point d'accès public), puis MyMemory.
+Une traduction faite par l'IA remplace automatiquement une ancienne traduction Google.
