@@ -3,8 +3,8 @@
    Les données (PubMed, Crossref, Europe PMC) ne passent pas par ici :
    elles sont gardées par la page elle-même (localStorage).
    Changer VERSION à chaque mise à jour du code pour forcer le rafraîchissement. */
-const VERSION = 'veille-v14';
-const SHELL = ['./', 'index.html', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'brief.jpg', 'logo-dose.jpg', 'logo-dose-m.jpg'];
+const VERSION = 'veille-v15';
+const SHELL = ['./', 'index.html', 'app.js', 'manifest.json', 'dose-180.png', 'dose-192.png', 'dose-512.png', 'brief.jpg', 'logo-dose.jpg', 'logo-dose-m.jpg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -58,7 +58,7 @@ self.addEventListener('push', e => {
         }
       }
     } catch (err) {}
-    await self.registration.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'veille-digest' });
+    await self.registration.showNotification(title, { body, icon: 'dose-192.png', badge: 'dose-192.png', tag: 'veille-digest' });
   })());
 });
 

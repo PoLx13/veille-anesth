@@ -75,7 +75,7 @@ logo-dose*.jpg        logo DOSE (versions ordinateur et téléphone)
 sw.js                 service worker : hors ligne et notifications
 manifest.json         installation sur l’écran d’accueil
 brief.jpg             illustration du point du jour (scialytique), dessinée pour l’app
-icon-*.png            icônes (tracé de capnogramme)
+dose-*.png            icônes de l’app (écran d’accueil, notifications)
 serveur/worker.js     serveur facultatif (Cloudflare Worker)
 serveur/wrangler.toml configuration pour un déploiement en ligne de commande
 GUIDE-DEPLOIEMENT.md  mise en ligne pas à pas
