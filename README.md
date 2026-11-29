@@ -52,7 +52,7 @@ Un petit serveur **Cloudflare Workers** (`serveur/worker.js`) active le point du
 
 | Fonction | Service nécessaire |
 |---|---|
-| Point du jour, L’essentiel | clé API Anthropic (payante à l’usage, plafond quotidien réglable) |
+| Point du jour, L’essentiel | IA gratuite de Cloudflare (Workers AI, modèle Gemma 4), sans clé |
 | Journal officiel | compte PISTE (gratuit) |
 | Notifications | clés générées par le serveur lui-même |
 | E-mail du lundi | compte Resend (gratuit) |

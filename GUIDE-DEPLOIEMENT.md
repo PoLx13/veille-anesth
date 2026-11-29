@@ -52,14 +52,14 @@ Puis, dans l'app : **roue dentée → Serveur de veille** → collez l'adresse d
 3. Sur l'iPhone, ouvrez l'app **depuis l'icône de l'écran d'accueil** (c'est obligatoire sous iOS). Allez dans **Réglages → Notifications → Activer**, puis acceptez.
 4. Test : bouton « Envoyer une notification maintenant » sur `/setup`.
 
-### « L'essentiel » (synthèse par IA)
-1. Créez une clé sur **console.anthropic.com** (*API Keys*) et ajoutez des crédits.
-2. Secret `ANTHROPIC_API_KEY`.
-3. Facultatif : la variable `AI_MODEL` (par défaut `claude-haiku-5-5`, le modèle le plus économique) et la variable `AI_DAILY_MAX` (par défaut 60 synthèses par jour, pour plafonner la dépense).
-   Chaque synthèse est mise en cache : relire un article ne coûte rien. Les tarifs sont publiés sur la page tarifs d'Anthropic.
-4. L'onglet « L'essentiel ✦ » apparaît dans les résumés dès que le serveur est configuré dans l'app.
-5. La même clé active **« Le point du jour »**, la carte en tête de page. Elle est rédigée une fois par jour, au moment du message du matin, ou à la première ouverture de l'app si besoin. Elle s'appuie sur les 8 articles les plus marquants des 3 derniers jours et sur les textes réglementaires récents. Cela fait un seul appel à l'IA par jour, quel que soit le nombre d'appareils.
-   Test : bouton « Régénérer le point du jour » sur `/setup`.
+### « Le point du jour » et « L'essentiel » (IA gratuite)
+Rien à faire : le serveur utilise **Workers AI**, l'IA intégrée à Cloudflare, via la liaison `AI` déclarée dans `serveur/wrangler.toml`.
+- **Modèle** : Gemma 4 (`@cf/google/gemma-4-26b-a4b-it`), disponible sur l'offre gratuite. Pour en changer, modifiez la variable `AI_MODEL` dans `wrangler.toml`.
+- **Gratuit** : le quota offert est de 10 000 « neurones » par jour. Une synthèse « L'essentiel » en consomme environ 20, le point du jour environ 60.
+- **Plafond** : `AI_DAILY_MAX` (150 synthèses « L'essentiel » par jour) protège le quota. Au-delà, ou si le quota est épuisé, l'app affiche « quota gratuit d'IA du jour atteint » et tout reprend le lendemain.
+- **Coût** : aucune carte bancaire. Sans l'offre payante de Cloudflare, rien ne peut jamais être facturé.
+- Chaque synthèse est mise en cache : relire un article ne consomme rien.
+- **Test** : lien « Régénérer le point du jour » sur `/setup`.
 
 ### Journal officiel (Légifrance)
 1. Créez un compte sur **piste.gouv.fr**. L'activation peut prendre quelques jours.
@@ -82,7 +82,7 @@ Pour ajouter d'autres sources, créez la variable `RSS_FEEDS`. `filter` est facu
 1. Créez un compte gratuit sur **resend.com**, puis une clé API. Ajoutez-la comme secret `RESEND_API_KEY`.
 2. Ajoutez la variable `EMAIL_TO` = votre adresse. Sans domaine vérifié chez Resend, l'envoi ne fonctionne que vers l'adresse de votre compte Resend.
 3. Test : bouton « Envoyer l'e-mail hebdomadaire maintenant » sur `/setup`.
-   Si « L'essentiel » est configuré, les titres sont aussi traduits en français.
+   Les titres sont aussi traduits en français par l'IA gratuite.
 
 ### Synchronisation iPhone ↔ PC
 Dans l'app sur l'iPhone, allez dans **Réglages → Synchronisation → Générer un code**. Recopiez ce code sur le PC, avec la même adresse de serveur et le même code d'accès, puis touchez **Synchroniser maintenant**.

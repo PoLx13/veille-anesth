@@ -3,7 +3,7 @@
    ---------------------------------------------------------------------
    Rôle : ce que l'app seule ne peut pas faire depuis un iPhone.
      /reglementation   Journal officiel (Légifrance/PISTE) + flux RSS (SFAR…)
-     /resume           « L'essentiel » : synthèse en français par IA (Claude)
+     /resume           « L'essentiel » : synthèse en français par IA (Workers AI, gratuite)
      /brief            « Le point du jour » : synthèse IA quotidienne pour le bloc
      /vapid /subscribe Notifications (Web Push) ; /digest = message du jour
      /keywords         Mots-clés surveillés (utilisés dans la notification)
@@ -197,18 +197,32 @@ Résultat : critère principal et résultat chiffré tel qu'il figure dans le r�
 En pratique : portée pour la pratique en anesthésie, puis la principale limite.
 N'invente aucun chiffre ni aucune conclusion absents du résumé ; si une information manque, écris « non précisé ».
 Pas de titre, pas de puces, pas de Markdown.`;
-async function claude(env, system, user, maxTokens) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: maxTokens || 400, system, messages: [{ role: 'user', content: user }] })
-  });
-  const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error('IA : ' + ((d && d.error && d.error.message) || 'erreur ' + r.status));
-  return (d.content || []).filter(c => c.type === 'text').map(c => c.text).join('').trim();
+/* IA gratuite : Cloudflare Workers AI (liaison « AI », quota gratuit quotidien, sans clé ni carte).
+   Modèle par défaut : Gemma 4 (Google), disponible sur l'offre gratuite. */
+const DEFAULT_AI_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const aiReady = env => !!(env.AI && typeof env.AI.run === 'function');
+async function llm(env, system, user, maxTokens) {
+  if (!aiReady(env)) throw Object.assign(new Error('IA non configurée sur le serveur (liaison Workers AI « AI »)'), { status: 501 });
+  let r;
+  try {
+    r = await env.AI.run(env.AI_MODEL || DEFAULT_AI_MODEL, {
+      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      max_tokens: maxTokens || 400, temperature: 0.2
+    });
+  } catch (e) {
+    const m = String(e && e.message || e);
+    if (/neuron|quota|limit|429|4006/i.test(m)) throw Object.assign(new Error('quota gratuit d’IA du jour atteint, réessayez demain'), { status: 429 });
+    throw new Error('IA : ' + m.slice(0, 200));
+  }
+  // Selon le modèle, la réponse est { response } ou au format OpenAI { choices: [...] }.
+  const text = typeof r === 'string' ? r
+    : (r && (typeof r.response === 'string' ? r.response
+      : r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content)) || '';
+  if (!String(text).trim()) throw new Error('IA : réponse vide');
+  return String(text).replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
 }
 async function aiResume(env, body) {
-  if (!env.ANTHROPIC_API_KEY) throw Object.assign(new Error('synthèse IA non configurée sur le serveur'), { status: 501 });
+  if (!aiReady(env)) throw Object.assign(new Error('IA non configurée sur le serveur'), { status: 501 });
   const title = String(body.title || '').slice(0, 500), abstract = String(body.abstract || '').slice(0, 8000);
   if (!abstract) throw Object.assign(new Error('résumé manquant'), { status: 400 });
   const key = 'ai:' + await sha(title + '\n' + abstract);
@@ -216,8 +230,8 @@ async function aiResume(env, body) {
   if (cached) return cached;
   const day = 'aicount:' + iso(new Date());
   const n = env.KV ? +(await env.KV.get(day) || 0) : 0;
-  if (n >= +(env.AI_DAILY_MAX || 60)) throw Object.assign(new Error('quota quotidien de synthèses atteint'), { status: 429 });
-  const text = await claude(env, AI_SYSTEM, 'Titre : ' + title + '\nRevue : ' + String(body.journal || '').slice(0, 200) + '\nRésumé :\n' + abstract, 400);
+  if (n >= +(env.AI_DAILY_MAX || 150)) throw Object.assign(new Error('quota quotidien de synthèses atteint'), { status: 429 });
+  const text = await llm(env, AI_SYSTEM, 'Titre : ' + title + '\nRevue : ' + String(body.journal || '').slice(0, 200) + '\nRésumé :\n' + abstract, 400);
   if (env.KV) {
     await env.KV.put(day, String(n + 1), { expirationTtl: 2 * 86400 });
     await env.KV.put(key, text, { expirationTtl: 60 * 86400 });
@@ -340,7 +354,7 @@ Règles : au total 5 phrases au maximum ; n'utilise que les informations des doc
 async function buildBrief(env, force) {
   const day = parisDay(), key = 'brief:' + day;
   if (!force && env.KV) { const c = await env.KV.get(key, 'json'); if (c) return c; }
-  if (!env.ANTHROPIC_API_KEY) throw Object.assign(new Error('synthèse IA non configurée sur le serveur'), { status: 501 });
+  if (!aiReady(env)) throw Object.assign(new Error('IA non configurée sur le serveur'), { status: 501 });
   const top = await topPubmed(env, 3, 8);
   const abs = await abstractsOf(env, top.map(x => x.id));
   let reg = [];
@@ -354,7 +368,7 @@ async function buildBrief(env, force) {
     return empty;
   }
   const user = docs.map((d, i) => '[' + (i + 1) + '] ' + d.label + ' · ' + d.journal + '\nTitre : ' + d.title + (d.text ? '\nRésumé : ' + d.text : '')).join('\n\n');
-  const raw = await claude(env, BRIEF_SYSTEM, user, 700);
+  const raw = await llm(env, BRIEF_SYSTEM, user, 700);
   let j;
   try { j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); }
   catch (e) { throw new Error('IA : réponse illisible pour le point du jour'); }
@@ -367,9 +381,9 @@ async function buildBrief(env, force) {
 }
 
 async function frTitles(env, titles) {
-  if (!env.ANTHROPIC_API_KEY || !titles.length) return [];
+  if (!aiReady(env) || !titles.length) return [];
   try {
-    const t = await claude(env, 'Traduis en français médical chacun des titres d\'articles fournis. Réponds uniquement par un tableau JSON de chaînes, dans le même ordre, sans aucun autre texte.',
+    const t = await llm(env, 'Traduis en français médical chacun des titres d\'articles fournis. Réponds uniquement par un tableau JSON de chaînes, dans le même ordre, sans aucun autre texte.',
       JSON.stringify(titles), 1500);
     const arr = JSON.parse(t.slice(t.indexOf('['), t.lastIndexOf(']') + 1));
     return Array.isArray(arr) && arr.length === titles.length ? arr : [];
@@ -400,7 +414,7 @@ async function sendWeeklyEmail(env) {
 /* ---------- Page d'aide /setup ---------- */
 function statusOf(env) {
   return { kv: !!env.KV, token: !!env.APP_TOKEN, legifrance: !!(env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET), rss: true,
-    ai: !!env.ANTHROPIC_API_KEY, push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), email: !!(env.RESEND_API_KEY && env.EMAIL_TO) };
+    ai: aiReady(env), push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), email: !!(env.RESEND_API_KEY && env.EMAIL_TO) };
 }
 async function setupPage(env, url) {
   const s = statusOf(env), tok = encodeURIComponent(url.searchParams.get('token') || '');
@@ -411,7 +425,7 @@ async function setupPage(env, url) {
     '<h1>Serveur de veille anesthésie</h1><ul style="list-style:none;padding:0">' +
     row(s.kv, 'Stockage KV', 'liez un espace de noms KV sous le nom « KV »') +
     row(s.legifrance, 'Journal officiel', 'secrets PISTE_CLIENT_ID et PISTE_CLIENT_SECRET') +
-    row(s.ai, 'L’essentiel (IA)', 'secret ANTHROPIC_API_KEY') +
+    row(s.ai, 'Point du jour et L’essentiel (IA gratuite Workers AI)', 'liaison Workers AI « AI » (voir wrangler.toml)') +
     row(s.push, 'Notifications', 'secrets VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY (voir ci-dessous)') +
     row(s.email, 'E-mail hebdomadaire', 'secret RESEND_API_KEY et variable EMAIL_TO') + '</ul>' +
     (keys ? '<h2>Clés de notification générées pour vous</h2><p>Copiez-les comme <b>secrets</b> du Worker (elles ne sont affichées qu’une fois ; rechargez la page pour en obtenir d’autres).</p>' +

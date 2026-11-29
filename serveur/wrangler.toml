@@ -13,6 +13,10 @@ kv_namespaces = [
   { binding = "KV", id = "70e901140aa94c489b16a683e8832dee" }
 ]
 
+# IA gratuite de Cloudflare (Workers AI) : quota gratuit quotidien, sans clé.
+[ai]
+binding = "AI"
+
 [triggers]
 # Heures en UTC : 6 h 30 UTC = 7 h 30 à Paris en hiver (8 h 30 en été).
 crons = ["30 6 * * *", "0 7 * * 1"]
@@ -20,8 +24,8 @@ crons = ["30 6 * * *", "0 7 * * 1"]
 [vars]
 # Seule l'app publiée sur GitHub Pages peut interroger le serveur.
 ALLOWED_ORIGIN = "https://polx13.github.io"
-AI_MODEL = "claude-haiku-5-5"
-AI_DAILY_MAX = "60"
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+AI_DAILY_MAX = "150"
 VAPID_SUBJECT = "https://polx13.github.io/veille-anesth/"
 # RSS_FEEDS = '[{"name":"SFAR","url":"https://sfar.org/feed/"}]'
 # REG_QUERIES = '["infirmier anesthésiste","surveillance post-interventionnelle"]'
@@ -29,7 +33,6 @@ VAPID_SUBJECT = "https://polx13.github.io/veille-anesth/"
 # Secrets (à saisir dans le tableau de bord : Worker → Settings → Variables and Secrets,
 # type « Secret ») :
 #   APP_TOKEN            code d'accès de l'app (obligatoire)
-#   ANTHROPIC_API_KEY    point du jour et « L'essentiel »
 #   PISTE_CLIENT_ID, PISTE_CLIENT_SECRET   Journal officiel
 #   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY    notifications (générées sur la page /setup)
 #   RESEND_API_KEY, EMAIL_TO               e-mail du lundi
