@@ -195,6 +195,10 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .reg .meta .srcb{background:#E8E1F7;color:#5B3FA8;padding:2px 8px;border-radius:6px;font-weight:700;font-size:12px}
 @media (prefers-color-scheme:dark){.reg .meta .srcb{background:#2E2450;color:#C9B8F5}}
 .reg p.sum{margin:6px 0 0;font-size:14.5px;color:var(--muted)}
+.regnote{margin:16px 0 4px;padding:12px 14px;border-radius:12px;background:var(--chip);color:var(--muted);font-size:14.5px}
+.reghead{margin:22px 0 2px;font-size:17px}
+.regsub{margin:0 0 4px;color:var(--muted);font-size:13px}
+.reg.old h2{font-size:17px}
 
 /* Mode lecture */
 .reader{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;
@@ -1254,17 +1258,17 @@ async function aiSummary(it) {
 
 /* ---------- Réglementation ---------- */
 async function loadReg(force) {
-  const key = 'veille:reg:' + state.days;
+  const key = 'veille:reg2:' + state.days;
   const c = store.get(key, null);
-  if (!force && c && Date.now() - c.t < 3 * 36e5) { state.reg = c.items; state.regAt = c.t; state.regErr = c.errors || []; render(); return; }
+  if (!force && c && Date.now() - c.t < 3 * 36e5) { state.reg = c.items; state.regLatest = c.latest || []; state.regAt = c.t; state.regErr = c.errors || []; render(); return; }
   $('#count').textContent = '–';
   $('#list').innerHTML = '<div class="state"><div class="spin"></div><strong>Recherche en cours</strong>Journal officiel et sociétés savantes…</div>';
   try {
     const d = await api('/reglementation?days=' + state.days);
-    state.reg = d.items || []; state.regAt = Date.now(); state.regErr = d.errors || []; state.regMsg = null;
-    store.set(key, { t: state.regAt, items: state.reg, errors: state.regErr });
+    state.reg = d.items || []; state.regLatest = d.latest || []; state.regAt = Date.now(); state.regErr = d.errors || []; state.regMsg = null;
+    store.set(key, { t: state.regAt, items: state.reg, latest: state.regLatest, errors: state.regErr });
   } catch (e) {
-    if (c) { state.reg = c.items; state.regAt = c.t; state.regErr = ['connexion impossible, dernière version enregistrée']; }
+    if (c) { state.reg = c.items; state.regLatest = c.latest || []; state.regAt = c.t; state.regErr = ['connexion impossible, dernière version enregistrée']; }
     else { state.reg = null; state.regMsg = e.message; }
   }
   render();
@@ -1290,23 +1294,27 @@ function renderReg() {
     return;
   }
   const q = norm(state.q.trim());
-  const items = state.reg.filter(r => !q || q.split(/\s+/).every(w => norm(r.title + ' ' + (r.summary || '') + ' ' + r.source + ' ' + (r.nature || '')).includes(w)));
+  const hit = r => !q || q.split(/\s+/).every(w => norm(r.title + ' ' + (r.summary || '') + ' ' + r.source + ' ' + (r.nature || '')).includes(w));
+  const items = state.reg.filter(hit);
+  const older = (state.regLatest || []).filter(hit);
   $('#count').textContent = items.length;
-  $('#countLabel').textContent = items.length > 1 ? 'textes' : 'texte';
+  $('#countLabel').textContent = (items.length > 1 ? 'textes' : 'texte') + ' sur la période';
   $('#updated').textContent = state.regAt ? 'Mis à jour à ' + new Date(state.regAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
   $('#srcStatus').textContent = state.regErr && state.regErr.length ? 'Réglementation : ' + state.regErr.join(' ; ') + '.' : '';
-  if (!items.length) {
-    $('#list').innerHTML = '<div class="state"><strong>Aucun texte</strong>' + (q ? 'Aucun résultat pour cette recherche.' : 'Rien de nouveau sur cette période. Essayez 30 jours.') + '</div>';
-    return;
-  }
-  $('#list').innerHTML = items.map(r => {
+  const card = (r, old) => {
     const date = r.date ? new Date(r.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
     const url = /^https?:\/\//.test(r.url || '') ? r.url : '';
-    return '<article class="reg"><div class="meta"><span class="srcb">' + esc(r.source) + '</span>' + (r.nature ? '<span class="tp">' + esc(natureOf(r.nature)) + '</span>' : '') +
-      '<span>' + date + '</span></div><h2 class="serif">' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">' + esc(r.title) + '</a>' : esc(r.title)) + '</h2>' +
+    return '<article class="reg' + (old ? ' old' : '') + '"><div class="meta"><span class="srcb">' + esc(r.source) + '</span>' +
+      (r.nature ? '<span class="tp">' + esc(natureOf(r.nature)) + '</span>' : '') + '<span>' + date + '</span></div>' +
+      '<h2 class="serif">' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">' + esc(r.title) + '</a>' : esc(r.title)) + '</h2>' +
       (r.summary ? '<p class="sum">' + esc(r.summary) + '</p>' : '') +
       (url ? '<div class="links"><a href="' + esc(url) + '" target="_blank" rel="noopener">Lire le texte</a></div>' : '') + '</article>';
-  }).join('');
+  };
+  let html = items.map(r => card(r, false)).join('');
+  if (!items.length) html += '<div class="regnote">' + (q ? 'Aucun texte de la période ne correspond à cette recherche.' : 'Rien de nouveau sur cette période.') + '</div>';
+  if (older.length) html += '<h3 class="reghead">Dernières parutions</h3><p class="regsub">Publiées avant la période affichée, pour garder le fil.</p>' + older.map(r => card(r, true)).join('');
+  if (!html.includes('<article')) html += '<div class="state"><strong>Aucun texte</strong>' + (q ? 'Aucun résultat pour cette recherche.' : 'Aucune source n’a encore publié de texte.') + '</div>';
+  $('#list').innerHTML = html;
 }
 
 /* ---------- Notifications ---------- */

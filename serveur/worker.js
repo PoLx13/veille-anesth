@@ -88,17 +88,17 @@ async function pisteToken(env) {
   return d.access_token;
 }
 const toISO = v => { if (!v) return ''; const d = typeof v === 'number' ? new Date(v) : new Date(String(v)); return isNaN(d) ? '' : d.toISOString(); };
-async function fromLegifrance(env, days) {
+async function fromLegifrance(env, days, queries, pageSize) {
   const token = await pisteToken(env);
   const end = new Date(), start = new Date(Date.now() - days * 864e5);
   const out = new Map();
-  for (const q of list(env.REG_QUERIES, DEFAULT_REG_QUERIES)) {
+  for (const q of (queries || list(env.REG_QUERIES, DEFAULT_REG_QUERIES))) {
     const body = {
       fond: 'JORF',
       recherche: {
         champs: [{ typeChamp: 'ALL', criteres: [{ typeRecherche: 'EXACTE', valeur: q, operateur: 'ET' }], operateur: 'ET' }],
         filtres: [{ facette: 'DATE_PUBLICATION', dates: { start: iso(start), end: iso(end) } }],
-        pageNumber: 1, pageSize: 20, operateur: 'ET', sort: 'PUBLICATION_DATE_DESC', typePagination: 'DEFAUT'
+        pageNumber: 1, pageSize: pageSize || 20, operateur: 'ET', sort: 'PUBLICATION_DATE_DESC', typePagination: 'DEFAUT'
       }
     };
     const r = await fetch('https://api.piste.gouv.fr/dila/legifrance/lf-engine-app/search', {
@@ -127,7 +127,7 @@ async function fromLegifrance(env, days) {
 
 /* ---------- Réglementation : flux RSS / Atom ---------- */
 function parseFeed(xml, name, days, filter) {
-  const since = Date.now() - days * 864e5, out = [];
+  const since = days ? Date.now() - days * 864e5 : 0, out = [];
   const blocks = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
   const tag = (b, t) => { const m = b.match(new RegExp('<' + t + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + t + '>', 'i')); return m ? m[1] : ''; };
   for (const b of blocks) {
@@ -142,6 +142,7 @@ function parseFeed(xml, name, days, filter) {
   }
   return out;
 }
+// days = null : tous les articles du flux, sans filtre de date.
 async function fromFeeds(env, days, errors) {
   const feeds = list(env.RSS_FEEDS, DEFAULT_FEEDS);
   const res = await Promise.allSettled(feeds.map(async f => {
@@ -153,16 +154,35 @@ async function fromFeeds(env, days, errors) {
   res.forEach((r, i) => r.status === 'fulfilled' ? out.push(...r.value) : errors.push(r.reason.message || feeds[i].name + ' indisponible'));
   return out;
 }
+/* La réglementation n'est jamais vide : en plus des textes de la période (items),
+   le serveur renvoie les dernières parutions connues de chaque source (latest),
+   même anciennes, pour que l'onglet affiche toujours quelque chose. */
+const LATEST_PER_SOURCE = 5;
 async function getReg(env, days, force) {
-  const key = 'reg:' + days;
+  const key = 'reg2:' + days;
   if (!force && env.KV) { const c = await env.KV.get(key, 'json'); if (c) return c; }
-  const errors = [], items = [];
+  const since = Date.now() - days * 864e5;
+  const inWindow = x => !x.date || Date.parse(x.date) >= since;
+  const errors = [], items = [], older = [];
   if (env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET) {
-    try { items.push(...await fromLegifrance(env, days)); } catch (e) { errors.push(e.message); }
+    try {
+      const jorf = await fromLegifrance(env, days);
+      items.push(...jorf);
+      if (jorf.length < LATEST_PER_SOURCE) {
+        const queries = list(env.REG_QUERIES, DEFAULT_REG_QUERIES).slice(0, 2);
+        const seen = new Set(jorf.map(x => x.url));
+        older.push(...(await fromLegifrance(env, 365, queries, 10)).filter(x => !seen.has(x.url) && !inWindow(x)));
+      }
+    } catch (e) { errors.push(e.message); }
   } else errors.push('Journal officiel non configuré (identifiants PISTE)');
-  items.push(...await fromFeeds(env, days, errors));
-  items.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
-  const data = { items, errors, at: Date.now() };
+  const feed = await fromFeeds(env, null, errors);
+  items.push(...feed.filter(inWindow));
+  older.push(...feed.filter(x => !inWindow(x)));
+  const byDate = (a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0);
+  items.sort(byDate);
+  const count = {}, latest = [];
+  older.sort(byDate).forEach(x => { count[x.source] = (count[x.source] || 0) + 1; if (count[x.source] <= LATEST_PER_SOURCE) latest.push(x); });
+  const data = { items, latest, errors, at: Date.now() };
   if (env.KV) await env.KV.put(key, JSON.stringify(data), { expirationTtl: 3 * 3600 });
   return data;
 }
