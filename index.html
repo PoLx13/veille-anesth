@@ -13,7 +13,6 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="manifest" href="manifest.json">
-<link rel="preload" href="fonts/dose-gothic.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://eutils.ncbi.nlm.nih.gov https://api.crossref.org https://www.ebi.ac.uk https://translate.googleapis.com https://api.mymemory.translated.net https://*.workers.dev; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <style>
@@ -274,11 +273,7 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .hero h1{font-size:clamp(24px,7.4vw,34px)}
 
 /* ===== En-tête façon journal : DOSE ===== */
-@font-face{font-family:"DOSE Gothic";src:url(fonts/dose-gothic.woff2) format("woff2");font-display:swap}
 .hero header{padding:22px 20px 12px}
-.hero h1.mast{margin:0;padding:0 44px;font:400 clamp(66px,20vw,104px)/.92 "DOSE Gothic",serif;letter-spacing:.015em;color:#fff;
-  text-shadow:0 2px 16px rgba(0,0,0,.45)}
-.mast-sub{margin:6px 0 0;font:italic 500 clamp(12.5px,3.6vw,15px)/1.3 ui-serif,"New York",Georgia,"Times New Roman",serif;letter-spacing:.07em;color:rgba(255,255,255,.9)}
 .mast-line{display:flex;justify-content:space-between;gap:10px;margin:10px auto 0;max-width:440px;padding:5px 2px 4px;
   border-top:1px solid rgba(255,255,255,.5);border-bottom:3px double rgba(255,255,255,.5);
   font:600 10px/1.25 ui-serif,Georgia,"Times New Roman",serif;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.82)}
@@ -326,14 +321,95 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .brief.folded .bbody{display:none}
 .bimg:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 @media (prefers-reduced-motion:reduce){.bimg,.bfold{transition:none}}
+
+/* ===== Logo DOSE ===== */
+.hero h1.mast{margin:0 -20px;padding:0;font-size:0;line-height:0}
+.mast img{display:block;width:100%;height:auto;max-width:980px;margin:0 auto;mix-blend-mode:screen;
+  -webkit-mask-image:radial-gradient(ellipse 60% 64% at 50% 50%,#000 58%,transparent 100%);mask-image:radial-gradient(ellipse 60% 64% at 50% 50%,#000 58%,transparent 100%)}
+.hero header{padding-top:52px}
+.mast-line{margin-top:4px}
+
+/* ===== Boutons : survol en verre, clic contrasté ===== */
+:root{--glass:rgba(14,90,90,.13);--glass-b:rgba(14,90,90,.38)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--glass:rgba(108,196,190,.17);--glass-b:rgba(108,196,190,.5)}}
+button{transition:background-color .15s,color .15s,border-color .15s,box-shadow .15s,transform .08s;-webkit-tap-highlight-color:transparent}
+@media (hover:hover){
+  .refresh:hover,.ico:hover,.seg button:hover,.big:hover,.tab:hover,.kwlist button:hover,.sbtn:hover,.chip:not([aria-pressed="true"]):hover,.navbtn:hover,.send:hover{
+    background:var(--glass);border-color:var(--glass-b);box-shadow:0 3px 12px rgba(0,0,0,.14);
+    -webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4)}
+  .hero .chip:not([aria-pressed="true"]):hover,.gear:hover,.viewseg button:not([aria-selected="true"]):hover,.hero .sbtn:hover{
+    background:rgba(255,255,255,.28);border-color:rgba(255,255,255,.65);color:#fff}
+  .bimg:hover{filter:brightness(1.12)}
+  .robot:hover{transform:scale(1.06)}
+}
+.refresh:active,.ico:active,.seg button:active,.big:active,.tab:active,.kwlist button:active,.sbtn:active,.chip:active,.navbtn:active,.send:active{
+  background:var(--teal);color:var(--bg);border-color:var(--teal);transform:scale(.96)}
+.hero .chip:active,.gear:active,.viewseg button:active,.hero .sbtn:active{background:#fff;color:#0E5A5A;border-color:#fff}
+.ico[aria-pressed="true"]:active{color:var(--bg)}
+
+/* ===== Puces de navigation ===== */
+.navpad{position:fixed;right:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);z-index:25;display:flex;flex-direction:column;gap:8px;
+  opacity:0;pointer-events:none;transform:translateY(8px);transition:opacity .2s,transform .2s}
+.navpad.on{opacity:1;pointer-events:auto;transform:none}
+.navbtn{width:42px;height:42px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--teal);
+  background:var(--surface);background:color-mix(in srgb,var(--surface) 78%,transparent);border:1px solid var(--rule);box-shadow:0 3px 12px rgba(0,0,0,.16);
+  -webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4)}
+.navbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.navbtn[hidden]{display:none}
+.navbtn:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+/* ===== Robot Morphée ===== */
+.robot{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:35;width:66px;height:66px;border-radius:50%;padding:4px;cursor:pointer;
+  border:2px solid #fff;background:radial-gradient(circle at 35% 30%,#2FB3A8,#0E5A5A 70%);box-shadow:0 6px 20px rgba(4,30,32,.35)}
+.robot .rb{width:100%;height:100%;overflow:visible;animation:rb-bob 3.2s ease-in-out infinite}
+.robot .rb-eye{transform-box:fill-box;transform-origin:center;animation:rb-blink 4.6s infinite}
+.robot .rb-light{animation:rb-pulse 1.6s ease-in-out infinite}
+.robot .rb-heart{transform-box:fill-box;transform-origin:center;animation:rb-beat 1.1s ease-in-out infinite}
+.robot .rb-arm{transform-box:fill-box;transform-origin:0% 100%;animation:rb-wave 2.8s ease-in-out infinite}
+.robot .rb-ecg{stroke-dasharray:40;animation:rb-ecg 2.2s linear infinite}
+.robot:focus-visible{outline:3px solid #FFC861;outline-offset:3px}
+@keyframes rb-bob{50%{transform:translateY(-2px)}}
+@keyframes rb-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.12)}}
+@keyframes rb-pulse{50%{opacity:.35}}
+@keyframes rb-beat{0%,100%{transform:scale(1)}15%{transform:scale(1.25)}30%{transform:scale(1)}}
+@keyframes rb-wave{0%,60%,100%{transform:rotate(0)}70%{transform:rotate(-28deg)}80%{transform:rotate(8deg)}90%{transform:rotate(-20deg)}}
+@keyframes rb-ecg{from{stroke-dashoffset:40}to{stroke-dashoffset:-40}}
+@media (prefers-reduced-motion:reduce){.robot .rb,.robot .rb-eye,.robot .rb-light,.robot .rb-heart,.robot .rb-arm,.robot .rb-ecg{animation:none}}
+
+/* ===== Fenêtre de discussion ===== */
+.chatp{display:flex;flex-direction:column;height:min(88vh,760px)}
+.chatp .phead{gap:10px}
+.chatp .phead h2{font-size:20px;flex:1;min-width:0}
+.chatp .phead .btnrow{flex-wrap:nowrap;flex:0 0 auto}
+.chatp .phead h2 small{display:block;font-size:12.5px;font-weight:500;color:var(--muted)}
+.chatlog{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 2px 10px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:10px 13px;border-radius:16px;font-size:15.5px;line-height:1.5;word-wrap:break-word}
+.msg.u{align-self:flex-end;background:var(--teal);color:var(--bg);border-bottom-right-radius:5px}
+.msg.a{align-self:flex-start;background:var(--surface);border:1px solid var(--rule);border-bottom-left-radius:5px}
+.msg.a ul{margin:4px 0;padding-left:20px}.msg.a li{margin:2px 0}
+.msg p{margin:0 0 6px}.msg p:last-child{margin:0}
+.msg.err{align-self:center;background:var(--amber-bg);color:var(--amber);font-size:14px}
+.msg.wait{color:var(--muted)}
+.dots::after{content:"…";animation:rb-pulse 1s infinite}
+.chatform{display:flex;gap:8px;align-items:flex-end;border-top:1px solid var(--rule);padding-top:10px}
+.chatform textarea{flex:1;font:inherit;font-size:16px;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:10px 12px;resize:none;max-height:140px}
+.send{width:46px;height:46px;border-radius:50%;border:1px solid var(--teal);background:var(--teal);color:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto}
+.send svg{width:20px;height:20px}
+.send:disabled{opacity:.5}
+.chatdisc{margin:8px 0 0;font-size:12px}
+.ctxchip{display:flex;align-items:center;gap:8px;background:var(--chip);border-radius:12px;padding:6px 6px 6px 12px;font-size:13px;margin:0 0 6px}
+.ctxchip span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctxchip button{border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer;min-width:32px;min-height:32px}
+.sugg{display:flex;flex-wrap:wrap;gap:6px}
+.sugg button{border:1px solid var(--rule);background:var(--surface);color:var(--ink);border-radius:999px;padding:7px 12px;font-size:13.5px;cursor:pointer;text-align:left}
+main{padding-bottom:90px}
 </style>
 </head>
 <body>
 <div class="hero">
 <button class="gear" id="openSettings" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M19.55 9.67 L22.00 9.97 L22.00 14.03 L19.55 14.33 L18.99 15.69 L20.50 17.64 L17.64 20.50 L15.69 18.99 L14.33 19.55 L14.03 22.00 L9.97 22.00 L9.67 19.55 L8.31 18.99 L6.36 20.50 L3.50 17.64 L5.01 15.69 L4.45 14.33 L2.00 14.03 L2.00 9.97 L4.45 9.67 L5.01 8.31 L3.50 6.36 L6.36 3.50 L8.31 5.01 L9.67 4.45 L9.97 2.00 L14.03 2.00 L14.33 4.45 L15.69 5.01 L17.64 3.50 L20.50 6.36 L18.99 8.31 Z"/><circle cx="12" cy="12" r="3.3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
 <header>
-  <h1 class="mast" aria-label="DOSE, Daily Updates on Scientific Evidence">DOSE</h1>
-  <p class="mast-sub">Daily Updates on Scientific Evidence</p>
+  <h1 class="mast"><picture><source media="(max-width: 640px)" srcset="logo-dose-m.jpg"><img src="logo-dose.jpg" alt="DOSE, Daily Updates on Scientific Evidence" width="1400" height="424" decoding="async" fetchpriority="high"></picture></h1>
   <div class="mast-line"><span>Veille d’Anesthésie</span><span id="mastDate"></span></div>
   <p class="copy">© by Paul Amigo</p>
   <div class="viewseg" id="viewSeg" role="tablist" aria-label="Rubrique">
@@ -473,6 +549,47 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 <div id="print" aria-hidden="true"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<!-- Puces de navigation -->
+<nav class="navpad" id="navpad" aria-label="Navigation rapide">
+  <button class="navbtn" data-nav="top" aria-label="Haut de la page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12l5-5 5 5M7 18l5-5 5 5"/></svg></button>
+  <button class="navbtn" data-nav="prev" aria-label="Article précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15l5-5 5 5"/></svg></button>
+  <button class="navbtn" data-nav="next" aria-label="Article suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9l5 5 5-5"/></svg></button>
+  <button class="navbtn" data-nav="bottom" aria-label="Bas de la page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6l5 5 5-5M7 12l5 5 5-5"/></svg></button>
+</nav>
+
+<!-- Robot assistant IA -->
+<button class="robot" id="robotBtn" aria-label="Poser une question à Morphée, l’assistant IA d’anesthésie-réanimation"><svg class="rb" viewBox="0 0 64 64" aria-hidden="true">
+  <line x1="32" y1="12" x2="32" y2="5" stroke="#0E5A5A" stroke-width="2" stroke-linecap="round"/>
+  <circle class="rb-light" cx="32" cy="4.5" r="2.8" fill="#FFC861"/>
+  <path d="M13 22c0-8 8-12 19-12s19 4 19 12z" fill="#1A9C93"/>
+  <circle cx="22" cy="15" r="1.2" fill="#BFF3EE"/><circle cx="32" cy="13.5" r="1.2" fill="#BFF3EE"/><circle cx="42" cy="15" r="1.2" fill="#BFF3EE"/>
+  <rect x="11" y="18" width="42" height="28" rx="11" fill="#EAF6F5" stroke="#0E5A5A" stroke-width="2"/>
+  <circle cx="11" cy="32" r="3.4" fill="#1A9C93"/><circle cx="53" cy="32" r="3.4" fill="#1A9C93"/>
+  <rect x="16" y="23" width="32" height="18" rx="8" fill="#0B2A2D"/>
+  <rect class="rb-eye" x="22" y="27" width="6" height="7" rx="3" fill="#6FF3E6"/>
+  <rect class="rb-eye" x="36" y="27" width="6" height="7" rx="3" fill="#6FF3E6"/>
+  <path class="rb-ecg" d="M19 37.5h7l1.6-2.6 2 5 1.8-3.4 1.2 1h12.4" fill="none" stroke="#6FF3E6" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="20" y="47" width="24" height="13" rx="5" fill="#EAF6F5" stroke="#0E5A5A" stroke-width="2"/>
+  <path class="rb-heart" d="M32 57.2l-3.6-3.4a2.2 2.2 0 013.1-3.1l.5.5.5-.5a2.2 2.2 0 013.1 3.1z" fill="#F0626E"/>
+  <path d="M20 51l-5 4" stroke="#0E5A5A" stroke-width="2.4" stroke-linecap="round"/>
+  <path class="rb-arm" d="M44 51l5-6" stroke="#0E5A5A" stroke-width="2.4" stroke-linecap="round"/>
+</svg></button>
+<div class="sheet" id="chat" role="dialog" aria-modal="true" aria-labelledby="chatTitle" hidden>
+  <div class="panel chatp">
+    <div class="phead">
+      <h2 id="chatTitle">Morphée <small>assistant IA d’anesthésie-réanimation</small></h2>
+      <span class="btnrow"><button class="refresh" id="chatNew">Nouvelle</button><button class="refresh" data-close>Fermer</button></span>
+    </div>
+    <div id="chatCtx"></div>
+    <div class="chatlog" id="chatLog" aria-live="polite"></div>
+    <form class="chatform" id="chatForm">
+      <textarea id="chatIn" rows="2" placeholder="Votre question (doses, protocole, conduite à tenir…)" aria-label="Votre question"></textarea>
+      <button class="send" type="submit" aria-label="Envoyer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor"/></svg></button>
+    </form>
+    <p class="hint chatdisc">IA gratuite et compacte : elle peut se tromper, y compris sur une dose. Recoupez toujours avec vos protocoles et les RCP avant d’agir.</p>
+  </div>
+</div>
+
 <footer>
   <h3>Sources</h3>
   <p class="status" id="srcStatus"></p>
@@ -502,7 +619,7 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
     <li><a href="https://www.asahq.org" target="_blank" rel="noopener">ASA</a> (États-Unis)</li>
   </ul>
   <h4>Accès aux textes</h4>
-  <p>Les titres et résumés en français sont des traductions automatiques (Google Traduction, à défaut MyMemory) : en cas de doute, c’est le texte original qui fait foi.</p>
+  <p>Les titres et résumés en français sont traduits par l’IA gratuite du serveur de veille, ou à défaut par Google Traduction : en cas de doute, c’est le texte original qui fait foi. Le point du jour, « L’essentiel » et Morphée sont rédigés par une IA : vérifiez toujours avant d’appliquer.</p>
   <p>« Accès libre » ouvre la version gratuite et légale de l’article quand elle existe (via Unpaywall). « Texte (DOI) » mène à l’éditeur : l’accès dépend de votre abonnement ou de celui de votre établissement. Résumés en anglais. Cette veille est un outil de lecture : elle ne remplace ni l’analyse critique des articles ni les recommandations des sociétés savantes.</p>
 </footer>
 

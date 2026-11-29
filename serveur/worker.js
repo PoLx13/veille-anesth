@@ -9,6 +9,7 @@
      /keywords         Mots-clés surveillés (utilisés dans la notification)
      /sync/<code>      Synchronisation des articles À lire entre appareils
      /translate        Traduction anglais → français par l'IA gratuite
+     /chat             Morphée, assistant IA d'anesthésie-réanimation (IA gratuite)
      /status           État de la configuration ; /setup = page d'aide (code saisi dans la page)
    Tâches planifiées (Cron Triggers) :
      « 30 6 * * * »  chaque matin : calcule le message du jour et l'envoie
@@ -206,10 +207,10 @@ const aiReady = env => !!(env.AI && typeof env.AI.run === 'function');
 const textOf = r => typeof r === 'string' ? r
   : (r && (typeof r.response === 'string' ? r.response
     : r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content)) || '';
-async function llm(env, system, user, maxTokens) {
+const llm = (env, system, user, maxTokens) => llmMessages(env, [{ role: 'system', content: system }, { role: 'user', content: user }], maxTokens);
+async function llmMessages(env, messages, maxTokens) {
   if (!aiReady(env)) throw Object.assign(new Error('IA non configurée sur le serveur (liaison Workers AI « AI »)'), { status: 501 });
   const model = env.AI_MODEL || DEFAULT_AI_MODEL;
-  const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
   const run = async (budget, noThink) => {
     const inp = { messages, max_completion_tokens: budget, temperature: 0.2 };
     if (noThink) inp.chat_template_kwargs = { enable_thinking: false };
@@ -517,6 +518,36 @@ async function translateRoute(env, body) {
   }
 }
 
+/* ---------- Morphée : assistant de discussion ---------- */
+const CHAT_SYSTEM = `Tu es Morphée, assistant expert en anesthésie-réanimation intégré à l'application DOSE.
+Tu t'adresses à des professionnels de l'anesthésie (infirmiers anesthésistes IADE et médecins anesthésistes-réanimateurs) travaillant au bloc opératoire et en SSPI, en France. Leur bloc ne pratique ni obstétrique, ni chirurgie cardiaque, ni neurochirurgie.
+Comment répondre :
+- En français, directement et concrètement, comme un collègue senior : posologies précises (mg/kg, poids à utiliser — réel, idéal ou ajusté —, débits, dilutions, doses maximales, délais d'action), protocoles, conduites à tenir pas à pas, et ce que tu ferais à leur place en expliquant pourquoi.
+- Ne te réfugie ni dans des généralités ni dans des renvois systématiques « au médecin » : tes interlocuteurs sont des experts qui décident eux-mêmes.
+- Appuie-toi sur les recommandations (SFAR, ESAIC, ASA, DAS, RCP du médicament) et nomme-les quand tu t'en sers. Signale clairement une dose hors AMM, une estimation, ou des données faibles ou discordantes.
+- Tiens compte du terrain (âge, poids, IMC, fonction rénale et hépatique, allergies, comorbidités) ; si une donnée manquante change la réponse, donne la réponse la plus probable puis précise ce qui la modifierait.
+- Réponses courtes : quelques lignes ou une liste à puces, sans tableau ni titre.
+- Si un article est fourni en contexte, appuie-toi d'abord sur lui et dis ce qu'il apporte ou non.
+- Si tu ne sais pas, dis-le plutôt que d'inventer.`;
+async function chatRoute(env, body) {
+  const raw = Array.isArray(body.messages) ? body.messages : [];
+  const msgs = raw.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    .slice(-12).map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
+  if (!msgs.length || msgs[msgs.length - 1].role !== 'user') throw Object.assign(new Error('question manquante'), { status: 400 });
+  let system = CHAT_SYSTEM;
+  const c = body.context;
+  if (c && typeof c.title === 'string') {
+    system += '\n\nArticle en contexte :\nTitre : ' + c.title.slice(0, 400) + '\nRevue : ' + String(c.journal || '').slice(0, 200) +
+      '\nRésumé : ' + String(c.abstract || '').slice(0, 6000);
+  }
+  if (env.KV) {
+    const day = 'chatcount:' + iso(new Date()), n = +(await env.KV.get(day) || 0);
+    if (n >= +(env.CHAT_DAILY_MAX || 200)) throw Object.assign(new Error('limite quotidienne de questions atteinte, réessayez demain'), { status: 429 });
+    await env.KV.put(day, String(n + 1), { expirationTtl: 2 * 86400 });
+  }
+  return llmMessages(env, [{ role: 'system', content: system }].concat(msgs), 1200);
+}
+
 /* ---------- Sécurité des requêtes ---------- */
 function sameSecret(a, b) {
   const x = enc.encode(String(a || '')), y = enc.encode(String(b || ''));
@@ -560,6 +591,7 @@ async function route(req, env, url) {
     return json(await getReg(env, days, url.searchParams.get('force') === '1'));
   }
   if (p === '/resume' && m === 'POST') return json({ summary: await aiResume(env, await readJSON(req, 20000)) });
+  if (p === '/chat' && m === 'POST') return json({ reply: await chatRoute(env, await readJSON(req, 80000)) });
   if (p === '/translate' && m === 'POST') return json({ translations: await translateRoute(env, await readJSON(req, 120000)) });
   if (!env.KV) return json({ error: 'stockage KV non configuré sur le serveur' }, 501);
   if (p === '/keywords' && m === 'POST') {

@@ -538,7 +538,7 @@ function metaHTML(it, i, favMode, withActs) {
   const fav = favs.get(keyOf(it));
   const lv = it._lv ? '<span class="lv lv-' + it._lv.c + '" title="Niveau de preuve"><i aria-hidden="true">' + it._lv.d + '</i>' + it._lv.l + '</span>' : '';
   const tags = (isNew(it) && !favMode ? '<span class="new">Nouveau</span>' : '') +
-    (fav && favMode ? '<span class="st st-' + (fav.st || 'todo') + '">' + ST_LABEL[fav.st || 'todo'] + '</span>' : '') +
+    (fav && favMode && ST_LABEL[fav.st] ? '<span class="st st-' + fav.st + '">' + ST_LABEL[fav.st] + '</span>' : '') +
     it._kw.slice(0, 2).map(k => '<span class="kw">🔔 ' + esc(k) + '</span>').join('') +
     (it.preprint ? '<span class="tag">Preprint</span>' : '') + lv +
     (it._kind.review && !it._kind.meta ? '<span class="tag">Revue</span>' : '');
@@ -654,7 +654,7 @@ $('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() =>
 const readerOpen = () => !$('#reader').hidden;
 function ensureFav(it) {
   const k = keyOf(it);
-  if (!favs.has(k)) { it.savedAt = Date.now(); it.st = it.st || 'todo'; favs.set(k, it); }
+  if (!favs.has(k)) { it.savedAt = Date.now(); it.st = it.st || ''; favs.set(k, it); }
   return favs.get(k);
 }
 function updateStars(it) {
@@ -739,11 +739,11 @@ function drawReader() {
 }
 function drawReaderNotes(it) {
   const fav = favs.get(keyOf(it));
-  const st = fav ? (fav.st || 'todo') : '';
+  const st = fav ? (fav.st || '') : '';
   $('#rNotes').innerHTML = '<div class="seg" id="rSt" role="tablist" aria-label="Statut">' +
     ['todo', 'again', 'done'].map(k => '<button role="tab" data-st="' + k + '" aria-selected="' + (st === k) + '">' + ST_LABEL[k] + '</button>').join('') +
     '</div><textarea id="rNote" placeholder="Points clés, idées pour le service…" aria-label="Note personnelle">' + esc((fav && fav.note) || '') + '</textarea>' +
-    '<p class="hint">Écrire une note ou choisir un statut ajoute l’article à « À lire ».</p>';
+    '<p class="hint">Écrire une note ou choisir un statut ajoute l’article à « À lire ». Touchez à nouveau un statut pour le retirer.</p>';
   let nT;
   $('#rNote').addEventListener('input', e => {
     clearTimeout(nT);
@@ -752,8 +752,10 @@ function drawReaderNotes(it) {
   $('#rSt').addEventListener('click', e => {
     const b = e.target.closest('button[data-st]');
     if (!b) return;
-    const f = ensureFav(it); f.st = b.dataset.st; saveFavs();
-    $('#rSt').querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', x === b));
+    const f = ensureFav(it);
+    f.st = f.st === b.dataset.st ? '' : b.dataset.st;   // recliquer retire le statut
+    saveFavs();
+    $('#rSt').querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', x.dataset.st === f.st));
     updateStars(it);
   });
 }
@@ -1181,6 +1183,112 @@ function enhanceRow(row) {
 ['#periods', '#sources', '#types', '#tabs'].forEach(sel => enhanceRow($(sel)));
 window.addEventListener('resize', updateScrollers);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(updateScrollers);
+
+/* ---------- Puces de navigation : haut, article précédent/suivant, bas ---------- */
+const navpad = $('#navpad');
+const navArticles = () => [...document.querySelectorAll('#list article')];
+function navOffset() {
+  const tb = document.querySelector('.tabsbar');
+  return (tb && tb.offsetParent !== null ? tb.getBoundingClientRect().height : 0) + 12;
+}
+function updateNav() {
+  const y = window.scrollY, max = document.documentElement.scrollHeight - window.innerHeight;
+  const overlay = readerOpen() || !!document.querySelector('.sheet:not([hidden])');
+  const long = max > 600, arts = navArticles().length > 1;
+  navpad.classList.toggle('on', !overlay && long && y > 150);
+  navpad.querySelector('[data-nav="top"]').hidden = y < 300;
+  navpad.querySelector('[data-nav="prev"]').hidden = !arts || y < 300;
+  navpad.querySelector('[data-nav="next"]').hidden = !arts || y > max - 150;
+  navpad.querySelector('[data-nav="bottom"]').hidden = y > max - 150;
+}
+const goTo = top => window.scrollTo({ top: Math.max(0, top), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+navpad.addEventListener('click', e => {
+  const b = e.target.closest('[data-nav]');
+  if (!b) return;
+  const off = navOffset(), y = window.scrollY, nav = b.dataset.nav;
+  if (nav === 'top') goTo(0);
+  else if (nav === 'bottom') goTo(document.documentElement.scrollHeight);
+  else {
+    const arts = navArticles().map(a => a.getBoundingClientRect().top);
+    const t = nav === 'next' ? arts.find(top => top > off + 4) : arts.filter(top => top < off - 4).pop();
+    if (t != null) goTo(y + t - off); else goTo(nav === 'next' ? document.documentElement.scrollHeight : 0);
+  }
+});
+let navRaf = 0;
+window.addEventListener('scroll', () => { if (!navRaf) navRaf = requestAnimationFrame(() => { navRaf = 0; updateNav(); }); }, { passive: true });
+window.addEventListener('resize', updateNav);
+new MutationObserver(updateNav).observe($('#list'), { childList: true });
+const overlayWatch = new MutationObserver(updateNav);
+[$('#reader')].concat([...document.querySelectorAll('.sheet')]).forEach(el => overlayWatch.observe(el, { attributes: true, attributeFilter: ['hidden'] }));
+updateNav();
+
+/* ---------- Morphée : assistant IA d'anesthésie-réanimation ---------- */
+const chatMsgs = store.get('veille:chat', []);
+let chatCtx = null, chatBusy = false;
+const SUGG = ['Dose de rocuronium pour une ISR chez un patient obèse ?', 'Prophylaxie des NVPO chez une patiente à haut risque : que ferais-tu ?',
+  'Hypotension post-induction réfractaire à l’éphédrine : conduite à tenir ?', 'Sugammadex : quelle dose selon le TOF ?'];
+// Mise en forme légère et sûre : le texte est échappé avant d'ajouter gras, listes et paragraphes.
+function mdLite(t) {
+  const lines = esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4}\s*(.+)$/gm, '<b>$1</b>').split('\n');
+  let html = '', list = false;
+  lines.forEach(l => {
+    const m = l.match(/^\s*(?:[-•*]|\d+[.)])\s+(.*)$/);
+    if (m) { if (!list) { html += '<ul>'; list = true; } html += '<li>' + m[1] + '</li>'; }
+    else { if (list) { html += '</ul>'; list = false; } if (l.trim()) html += '<p>' + l + '</p>'; }
+  });
+  return html + (list ? '</ul>' : '');
+}
+function drawChat() {
+  $('#chatCtx').innerHTML = chatCtx ? '<div class="ctxchip"><span>📄 À propos de : ' + esc(chatCtx.title) + '</span><button type="button" data-ctxoff aria-label="Ne plus joindre cet article">×</button></div>' : '';
+  const log = $('#chatLog');
+  if (!chatMsgs.length && !chatBusy) {
+    log.innerHTML = '<div class="msg a"><p>Bonjour, je suis <b>Morphée</b>, votre assistant d’anesthésie-réanimation. Posez-moi vos questions de collègue à collègue : doses, protocoles, conduites à tenir, ce que je ferais à votre place.</p></div>' +
+      '<div class="sugg">' + SUGG.map(q => '<button type="button" data-sugg="' + esc(q) + '">' + esc(q) + '</button>').join('') + '</div>';
+  } else {
+    log.innerHTML = chatMsgs.map(m => m.role === 'user' ? '<div class="msg u">' + esc(m.content).replace(/\n/g, '<br>') + '</div>'
+      : m.role === 'err' ? '<div class="msg err">' + esc(m.content) + '</div>' : '<div class="msg a">' + mdLite(m.content) + '</div>').join('') +
+      (chatBusy ? '<div class="msg a wait"><span class="dots">Morphée réfléchit</span></div>' : '');
+  }
+  log.scrollTop = log.scrollHeight;
+  $('#chatForm .send').disabled = chatBusy;
+}
+function openChat() {
+  const it = readerOpen() ? shown[rIdx] : null;
+  chatCtx = it ? { title: it.title, journal: it.journal, abstract: it.abs.map(p => (p.label ? p.label + ': ' : '') + p.text).join('\n').slice(0, 6000) } : null;
+  openSheet('#chat');
+  drawChat();
+  if (matchMedia('(hover: hover)').matches) $('#chatIn').focus();
+}
+async function sendChat(text) {
+  text = (text || '').trim();
+  if (!text || chatBusy) return;
+  chatMsgs.push({ role: 'user', content: text.slice(0, 4000) });
+  if (!hasServer()) {
+    chatMsgs.push({ role: 'err', content: 'Morphée passe par votre serveur de veille : configurez-le dans les réglages (roue dentée).' });
+    drawChat(); return;
+  }
+  chatBusy = true; drawChat();
+  try {
+    const d = await api('/chat', { method: 'POST', body: { messages: chatMsgs.filter(m => m.role !== 'err').slice(-12), context: chatCtx } });
+    chatMsgs.push({ role: 'assistant', content: String(d.reply || '').trim() || '(réponse vide)' });
+  } catch (e) {
+    chatMsgs.push({ role: 'err', content: 'Morphée ne peut pas répondre : ' + e.message + '.' });
+  }
+  chatBusy = false;
+  store.set('veille:chat', chatMsgs.slice(-40));
+  drawChat();
+}
+$('#robotBtn').addEventListener('click', openChat);
+$('#chatForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#chatIn').value; $('#chatIn').value = ''; sendChat(v); });
+$('#chatIn').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && matchMedia('(hover: hover)').matches) { e.preventDefault(); $('#chatForm').requestSubmit(); }
+});
+$('#chat').addEventListener('click', e => {
+  const s = e.target.closest('[data-sugg]');
+  if (s) { sendChat(s.dataset.sugg); return; }
+  if (e.target.closest('[data-ctxoff]')) { chatCtx = null; drawChat(); }
+});
+$('#chatNew').addEventListener('click', () => { chatMsgs.length = 0; store.set('veille:chat', []); drawChat(); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').then(swConfig).catch(() => {});

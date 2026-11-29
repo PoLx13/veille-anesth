@@ -26,9 +26,13 @@ En tête de page, une synthèse de quelques lignes, rédigée chaque matin par I
 - **En français** : titres et résumés traduits par l’IA gratuite du serveur (terminologie d’anesthésie), ou par Google en l’absence de serveur ; **« L’essentiel »** : trois lignes rédigées par IA.
 - Badge **Nouveau** depuis la dernière visite, partage d’un article en un geste.
 
+### Morphée, l’assistant IA 🤖
+Un petit robot anesthésiste, en bas à droite, répond à vos questions de professionnels : doses, protocoles, conduites à tenir, ce qu’il ferait à votre place. Ouvert depuis un article, il en tient compte. IA gratuite (Workers AI) : recoupez toujours avec vos protocoles.
+
 ### Lecture et suivi
 - **Mode lecture** plein écran, d’un article à l’autre par glissement.
-- **À lire** : liste personnelle avec notes, statut (à lire, à relire, lu).
+- **À lire** : liste personnelle avec notes, statut facultatif (à lire, à relire, lu ; un second appui le retire).
+- **Navigation rapide** : puces pour remonter en haut, descendre en bas ou passer d’un article à l’autre.
 - **Export** : PDF, fichier de références pour Zotero / Mendeley (.ris), ou message à envoyer à un collègue.
 
 ### Réglementation
@@ -67,7 +71,7 @@ Un petit serveur **Cloudflare Workers** (`serveur/worker.js`) active le point du
 ```
 index.html            la page de l’application (HTML et CSS)
 app.js                le code de l’application (JavaScript sans dépendance)
-fonts/                police du titre DOSE (UnifrakturMaguntia, licence OFL)
+logo-dose*.jpg        logo DOSE (versions ordinateur et téléphone)
 sw.js                 service worker : hors ligne et notifications
 manifest.json         installation sur l’écran d’accueil
 hero.jpg, brief.jpg   illustrations (moniteur, scialytique), dessinées pour l’app

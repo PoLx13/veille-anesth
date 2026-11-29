@@ -7,7 +7,7 @@ Application web installable sur iPhone (PWA) pour la veille bibliographique et r
 |---|---|
 | `index.html` | la page de l'application |
 | `app.js` | le code de l'application |
-| `fonts/` | police du titre DOSE (OFL) |
+| `logo-dose.jpg`, `logo-dose-m.jpg` | logo DOSE (ordinateur / téléphone) |
 | `sw.js` | service worker : ouverture hors ligne et notifications |
 | `manifest.json`, `icon-*.png` | installation sur l'écran d'accueil |
 | `hero.jpg` | image floutée du bandeau (moniteur d'anesthésie, 20 Ko) |

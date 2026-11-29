@@ -60,6 +60,7 @@ Rien à faire : le serveur utilise **Workers AI**, l'IA intégrée à Cloudflare
 - **Plafond** : `AI_DAILY_MAX` (150 synthèses « L'essentiel » par jour) protège le quota. Au-delà, ou si le quota est épuisé, l'app affiche « quota gratuit d'IA du jour atteint » et tout reprend le lendemain.
 - **Coût** : aucune carte bancaire. Sans l'offre payante de Cloudflare, rien ne peut jamais être facturé.
 - Chaque synthèse est mise en cache : relire un article ne consomme rien.
+- **Morphée** (discussion) utilise la même IA gratuite. Il est limité par `CHAT_DAILY_MAX` (200 questions par jour par défaut).
 - **Test** : lien « Régénérer le point du jour » sur `/setup`.
 
 ### Journal officiel (Légifrance)
