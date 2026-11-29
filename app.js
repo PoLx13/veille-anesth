@@ -144,7 +144,7 @@ const store = {
     const raw = JSON.stringify(v);
     try { localStorage.setItem(k, raw); return true; } catch (e) {}
     // Stockage plein : on libère ce qui se reconstruit (caches de recherche, synthèses), puis on réessaie.
-    try { Object.keys(localStorage).filter(x => x !== k && (/^veille4:/.test(x) || x === 'veille:ai' || /^veille:reg2:/.test(x))).forEach(x => localStorage.removeItem(x)); } catch (e) {}
+    try { Object.keys(localStorage).filter(x => x !== k && (/^veille4:/.test(x) || x === 'veille:ai' || /^veille:reg[23]:/.test(x))).forEach(x => localStorage.removeItem(x)); } catch (e) {}
     try { localStorage.setItem(k, raw); return true; } catch (e) {
       if (k === 'veille:favs' && typeof toast === 'function') toast('Stockage plein : impossible d’enregistrer la liste À lire');
       return false;
@@ -421,7 +421,7 @@ async function fromPreprints(days) {
 /* ---------- Chargement et fusion ---------- */
 // Nettoyage des anciens caches (versions précédentes de l'app) pour libérer le stockage du téléphone.
 try {
-  Object.keys(localStorage).filter(k => /^veille[23]:|^veille:reg:/.test(k)).forEach(k => localStorage.removeItem(k));
+  Object.keys(localStorage).filter(k => /^veille[23]:|^veille:reg2?:/.test(k)).forEach(k => localStorage.removeItem(k));
 } catch (e) {}
 let loadSeq = 0;
 async function load(force) {
@@ -874,7 +874,7 @@ async function aiSummary(it) {
 
 /* ---------- Réglementation ---------- */
 async function loadReg(force) {
-  const key = 'veille:reg2:' + state.days;
+  const key = 'veille:reg3:' + state.days;
   const c = store.get(key, null);
   if (!force && c && Date.now() - c.t < 3 * 36e5) { state.reg = c.items; state.regLatest = c.latest || []; state.regAt = c.t; state.regErr = c.errors || []; render(); return; }
   $('#count').textContent = '–';

@@ -49,8 +49,21 @@ const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
 const NOT_OUR_PRACTICE = /obstetric|cesarean|caesarean|labou?r (analgesia|epidural)|parturient|pregnan|postpartum|peripartum|cardiac surgery|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|surgery)|\btavi\b|\btavr\b|cardiothoracic|neurosurg|craniotomy|intracranial|subarachnoid ha?emorrhage|aneurysmal|spine surgery|spinal fusion|Obstet Anesth|Cardiothorac Vasc Anesth|Neurosurg Anesthesiol/i;
 
 const DEFAULT_FEEDS = [{ name: 'SFAR', url: 'https://sfar.org/feed/' }];
-const DEFAULT_REG_QUERIES = ['infirmier anesthésiste', 'infirmiers anesthésistes', 'anesthésie-réanimation',
-  'surveillance post-interventionnelle', 'anesthésie', 'profession d\'infirmier'];
+// Recherches Journal officiel : mots larges dans le TITRE, expressions précises dans tout le texte.
+const DEFAULT_REG_QUERIES = [
+  { q: 'infirmier anesthésiste', champ: 'ALL', type: 'EXACTE' },
+  { q: 'infirmiers anesthésistes', champ: 'ALL', type: 'EXACTE' },
+  { q: 'anesthésie anesthésiste anesthésistes anesthésiques', champ: 'TITLE', type: 'UN_DES_MOTS' },
+  { q: 'réanimation', champ: 'TITLE', type: 'UN_DES_MOTS' },
+  { q: 'surveillance post-interventionnelle', champ: 'ALL', type: 'EXACTE' },
+  { q: 'bloc opératoire', champ: 'TITLE', type: 'EXACTE' },
+  { q: 'infirmier infirmiers infirmière infirmières', champ: 'TITLE', type: 'UN_DES_MOTS' },
+  { q: 'auxiliaires médicaux', champ: 'TITLE', type: 'EXACTE' },
+  { q: 'pratique avancée', champ: 'TITLE', type: 'EXACTE' }
+];
+// Textes administratifs sans intérêt pour la pratique.
+const REG_NOISE = /portant nomination|\bnomination|promotion|tableau d'avancement|avancement de grade|affectation des étudiants|liste des (personnes|candidats|praticiens)|autorisée?s? à exercer|avis de vacance|vacance d'emploi|\bconcours\b|\bjury\b|admis(sion)? à|élection|cessation de fonctions|admission à la retraite|portant délégation de signature|délégation de signature/i;
+const regQuery = x => typeof x === 'string' ? { q: x, champ: 'ALL', type: 'EXACTE' } : x;
 
 /* ---------- Utilitaires ---------- */
 const enc = new TextEncoder();
@@ -95,11 +108,12 @@ async function fromLegifrance(env, days, queries, pageSize) {
   const token = await pisteToken(env);
   const end = new Date(), start = new Date(Date.now() - days * 864e5);
   const out = new Map();
-  for (const q of (queries || list(env.REG_QUERIES, DEFAULT_REG_QUERIES))) {
+  for (const qq of (queries || list(env.REG_QUERIES, DEFAULT_REG_QUERIES))) {
+    const { q, champ, type } = regQuery(qq);
     const body = {
       fond: 'JORF',
       recherche: {
-        champs: [{ typeChamp: 'ALL', criteres: [{ typeRecherche: 'EXACTE', valeur: q, operateur: 'ET' }], operateur: 'ET' }],
+        champs: [{ typeChamp: champ || 'ALL', criteres: [{ typeRecherche: type || 'EXACTE', valeur: q, operateur: 'ET' }], operateur: 'ET' }],
         filtres: [{ facette: 'DATE_PUBLICATION', dates: { start: iso(start), end: iso(end) } }],
         pageNumber: 1, pageSize: pageSize || 20, operateur: 'ET', sort: 'PUBLICATION_DATE_DESC', typePagination: 'DEFAUT'
       }
@@ -115,7 +129,7 @@ async function fromLegifrance(env, days, queries, pageSize) {
       const t = (x.titles && x.titles[0]) || {};
       const id = t.cid || t.id || x.cid || x.id || '';
       const title = strip(t.title || x.title || x.titre || '');
-      if (!title || out.has(id || title)) continue;
+      if (!title || out.has(id || title) || REG_NOISE.test(title)) continue;
       const date = toISO(x.datePublication || x.date || t.datePublication || x.dateTexte || x.dateSignature);
       if (date && Date.parse(date) < start.getTime() - 864e5) continue;
       out.set(id || title, {
@@ -162,7 +176,7 @@ async function fromFeeds(env, days, errors) {
    même anciennes, pour que l'onglet affiche toujours quelque chose. */
 const LATEST_PER_SOURCE = 5;
 async function getReg(env, days, force) {
-  const key = 'reg2:' + days;
+  const key = 'reg3:' + days;
   if (!force && env.KV) { const c = await env.KV.get(key, 'json'); if (c) return c; }
   const since = Date.now() - days * 864e5;
   const inWindow = x => !x.date || Date.parse(x.date) >= since;
@@ -172,7 +186,7 @@ async function getReg(env, days, force) {
       const jorf = await fromLegifrance(env, days);
       items.push(...jorf);
       if (jorf.length < LATEST_PER_SOURCE) {
-        const queries = list(env.REG_QUERIES, DEFAULT_REG_QUERIES).slice(0, 2);
+        const queries = list(env.REG_QUERIES, DEFAULT_REG_QUERIES).slice(0, 3);
         const seen = new Set(jorf.map(x => x.url));
         older.push(...(await fromLegifrance(env, 365, queries, 10)).filter(x => !seen.has(x.url) && !inWindow(x)));
       }
