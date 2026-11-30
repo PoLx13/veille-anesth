@@ -69,7 +69,7 @@ const TOPICS = [
    du type « les femmes enceintes étaient exclues »). Modifier ces expressions pour changer la liste. */
 const SPECIALTIES = [
   ['obst', 'Obstétrique',
-    /obstetric|cesarean|caesarean|c-section|labou?r (analgesia|epidural)|epidural labou?r|parturient|pregnan|postpartum|post-partum|peripartum|pre-?eclampsia|vaginal delivery|\bmaternal\b/i,
+    /obstetric|cesarean|caesarean|c-section|labou?r (analgesia|epidural)|epidural labou?r|parturient|pregnan|postpartum|post-partum|peripartum|pre-?eclampsia|vaginal delivery|maternal (hypotension|outcomes?|morbidity|mortality|death)/i,
     /Obstet|Gyn[a]?ecol|Matern|Perinat|Midwifery/i],
   ['cardio', 'Cardiaque',
     /cardiac surgery|cardiac an(a)?esthesi|heart surgery|open[- ]heart|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|repair|surgery)|aortic valve|mitral valve|\btavi\b|\btavr\b|cardiothoracic|sternotomy|heart transplant|congenital heart|aortic (arch|dissection)/i,
@@ -86,7 +86,7 @@ const specsOf = it => SPECIALTIES.filter(([, , re, jr]) => re.test(it.title || '
 const notOurs = it => (it._spec || specsOf(it)).length > 0;
 // Masquées : choix enregistré par appareil ; par défaut les quatre spécialités.
 const hiddenSpecs = () => Array.isArray(cfg.hideSpecs) ? cfg.hideSpecs : SPECIALTIES.map(x => x[0]);
-const isHiddenSpec = it => state.hideOff ? false : (it._spec || []).some(k => hiddenSpecs().includes(k));
+const isHiddenSpec = it => (it._spec || []).some(k => hiddenSpecs().includes(k));
 const TOPIC_LABEL = Object.fromEntries(TOPICS.map(t => [t[0], t[1]]));
 TOPIC_LABEL.other = 'Autres';
 
@@ -103,7 +103,7 @@ function kindOf(it) {
     rct: /Randomi[sz]ed Controlled Trial/i.test(t) || (/randomi[sz]ed|\btrial\b/i.test(t) && !NON_RANDOM.test(t)),
     meta: /Meta-?Analysis/i.test(t),
     review: /Review|Systematic/i.test(t),
-    guide: /Guideline|Consensus|Recommendation|Statement/i.test(t)
+    guide: /Guideline|Consensus/i.test(it.types.join('|')) || /\b(guidelines?|consensus|recommendations? (of|from|for)|position statement|practice advisory)\b/i.test(it.title)
   };
 }
 
@@ -116,7 +116,7 @@ const initials = g => (g || '').split(/[\s-]+/).filter(Boolean).map(x => x[0].to
 const doiKey = d => (d || '').toLowerCase();
 
 let state = { days: 1, type: 'all', source: 'all', topic: 'all', items: [], status: {}, fetchedAt: null, q: '', view: 'feed',
-  sort: 'date', favSt: 'all', reg: null, regAt: null };
+  sort: 'score', favSt: 'all', reg: null, regAt: null, more: 0 };
 // Serveur de veille commun : connecté d'office pour tout le monde, sans code d'accès.
 const DEFAULT_SERVER = 'https://veille-anesth.asoulet-paul.workers.dev';
 let cfg = Object.assign({ keywords: [], ncbiKey: '', server: '', token: '', syncCode: '' },
@@ -157,6 +157,44 @@ function scoreOf(it) {
     (notOurs(it) ? -60 : 0);
 }
 const fmtN = n => n.toLocaleString('fr-FR');
+
+/* ---------- Sélection DOSE ----------
+   Comme une lettre de veille de spécialité : peu d'articles, choisis pour la pratique
+   de l'anesthésie au bloc chez l'adulte et l'enfant. Le reste reste accessible (« Voir plus »).
+   Écartés de la sélection : cas cliniques, lettres, éditoriaux, protocoles, preprints,
+   études animales ou de laboratoire, bibliométrie, enseignement et organisation,
+   et les spécialités hors pratique. */
+const SEL_CAP = { 1: 10, 7: 20, 14: 25, 30: 30, 182: 30, 365: 30 };
+const SEL_MUL = { sel: 1, large: 2 };
+const capOf = days => Math.round((SEL_CAP[days] || 30) * (SEL_MUL[cfg.selMode] || 1));
+const SEL_BAD_TYPE = /Case Reports|Letter|Editorial|Comment|News|Erratum|Retraction|Biography|Historical Article|Interview|Portrait|Video-Audio|Clinical Trial Protocol/i;
+const SEL_BAD_TITLE = /\bcase report\b|\ba case of\b|\bcase series\b|study protocol|trial protocol|protocol for an?\b|: a protocol|protocol of an?\b|bibliometric|scientometric|citation analysis|mendelian randomi[sz]ation|bioinformatic|transcriptom|in vitro|cell line|\brats?\b|\bmice\b|murine|porcine|veterinar|\bdogs?\b|\bcats?\b|\bhorses?\b|education|curriculum|teaching|simulation[- ]based training|residents?\b|residency|trainees|survey|questionnaire|burnout|well-?being|gender|workforce|staffing|environmental|carbon|sustainab|greenhouse|cost-effectiveness|national trends|temporal trends|\btrends in\b|reply to|response to|comment on|correction to|erratum|large language model|chatgpt|machine learning model to predict|artificial intelligence|editorial|commentary|insurance|reimbursement|health policy|prescribing patterns|program evaluation|quality improvement|tattoo|global health|low- and middle-income|sub-saharan|service delivery/i;
+// Signal « anesthésie au bloc » : sans lui, l'article n'est pas retenu dans la sélection.
+const SEL_OR = /an(a)?esthe|surg|operat|perioperat|postoperat|intraoperat|preoperat|intubat|extubat|airway|laryngoscop|nerve block|plane block|neuraxial|spinal|epidural|sedation|pacu|recovery|emergence|propofol|sevoflurane|desflurane|remimazolam|dexmedetomidine|ketamine|rocuronium|sugammadex|neostigmine|opioid|analges/i;
+// Hors du bloc : réanimation pure, douleur chronique.
+const SEL_ICU = /sepsis|septic shock|\bards\b|critically ill|intensive care|\bicu\b|\bpicu\b|cardiac arrest|out-of-hospital|prolonged (mechanical )?ventilation/i;
+// Études animales ou de laboratoire repérées dans le résumé.
+const SEL_ANIMAL = /\b(in|of|using) (mice|rats|rodents|piglets|pigs|sheep|dogs|rabbits)\b|\b(mice|rats) (were|received|underwent)|murine model|animal model|optogenetic|chemogenetic|knockout mice|cell cultures?/i;
+const SEL_CHRONIC = /chronic pain|fibromyalgia|migraine|cancer pain|low back pain|neuropathic pain|headache|osteoarthritis pain/i;
+const SEL_PERIOP = /surg|operat|perioperat|postoperat|intraoperat|\bpacu\b|an(a)?esthesia\b|an(a)?esthetic management/i;
+const CORE_TOPICS = ['tech', 'pharma', 'airway', 'sspi', 'curare', 'alr', 'hypo', 'ambu', 'pain', 'periop', 'pedia'];
+function selScore(it) {
+  if (it._sel !== undefined && it._selV === it._pv) return it._sel;
+  const t = it.types.join('|'), hay = it.title + ' ' + it.abs.map(a => a.text).join(' ').slice(0, 2500);
+  let s = null;
+  const off = (it._spec || []).length > 0;
+  if (!(it.preprint || off || SEL_BAD_TYPE.test(t) || SEL_BAD_TITLE.test(it.title) || SEL_ANIMAL.test(hay) || !SEL_OR.test(hay) ||
+      (it._lv && it._lv.c === '4') || ((SEL_ICU.test(it.title) || SEL_CHRONIC.test(hay)) && !SEL_PERIOP.test(it.title)))) {
+    const lv = it._lv ? { g: 55, 1: 45, 2: 35, 3: 12 }[it._lv.c] || 0 : 0;
+    const core = it._topics.filter(k => CORE_TOPICS.includes(k)).length;
+    s = lv + (MAJOR.test(it.journal) ? 15 : 0) + Math.min(core, 3) * 7 + it._kw.length * 25 +
+      (it._lv && it._lv.c === '3' && it._n >= 1000 ? 10 : 0) + (it._n >= 200 ? 4 : 0) + (isFr(it) ? 5 : 0) +
+      (it.abs.length ? 0 : -25) + (SEL_ICU.test(hay) ? -10 : 0);
+    if (s < 20) s = null;       // trop faible pour une lettre de veille
+  }
+  it._sel = s; it._selV = it._pv;
+  return s;
+}
 
 /* ---------- Persistance locale : À lire et déjà vus ---------- */
 const keyOf = it => it.doi ? 'doi:' + doiKey(it.doi) : it.pmid ? 'pm:' + it.pmid : it.eid ? 'ppr:' + it.eid : 't:' + it.title.toLowerCase().slice(0, 120);
@@ -625,15 +663,26 @@ function render(notice) {
     (!favMode || state.favSt === 'all' || (favs.get(keyOf(it)).st || 'todo') === state.favSt));
   // Spécialités hors pratique : masquées dans le fil (jamais dans « À lire »)
   const base = favMode ? pre : pre.filter(it => !isHiddenSpec(it));
-  const nHidden = pre.length - base.length;
-  drawSpecBar(favMode, nHidden);
+  const specCounts = {};
+  pre.forEach(it => (it._spec || []).forEach(k => { specCounts[k] = (specCounts[k] || 0) + 1; }));
+  drawSpecBar(favMode, specCounts, pre.length - base.length);
   renderTabs(base);
   requestAnimationFrame(updateScrollers);
   let items = base.filter(it => state.topic === 'all' || it._topics.includes(state.topic));
-  if (state.sort === 'score') items = items.map(it => [scoreOf(it), it]).sort((a, b) => b[0] - a[0] || b[1].ts - a[1].ts).map(x => x[1]);
+  // Sélection DOSE : sauf recherche, mots-clés, « À lire » ou choix « Tout afficher »
+  const selOn = !favMode && !q && state.source !== 'watch' && cfg.selMode !== 'all';
+  let selInfo = null;
+  if (selOn) {
+    const ranked = items.map(it => [selScore(it), it]).filter(x => x[0] !== null)
+      .sort((a, b) => b[0] - a[0] || b[1].ts - a[1].ts).map(x => x[1]);
+    const cap = capOf(state.days) + state.more;
+    selInfo = { total: items.length, eligible: ranked.length, cap };
+    items = ranked.slice(0, cap);
+    if (state.sort === 'date') items.sort((a, b) => b.ts - a.ts);
+  } else if (state.sort === 'score') items = items.map(it => [scoreOf(it), it]).sort((a, b) => b[0] - a[0] || b[1].ts - a[1].ts).map(x => x[1]);
   shown = items;
   $('#count').textContent = items.length;
-  $('#countLabel').textContent = (favMode ? 'à lire' : items.length > 1 ? 'publications' : 'publication');
+  $('#countLabel').textContent = (favMode ? 'à lire' : selInfo ? (items.length > 1 ? 'études sélectionnées' : 'étude sélectionnée') : items.length > 1 ? 'publications' : 'publication');
   const nNew = favMode ? 0 : items.filter(isNew).length;
   const nKw = favMode ? 0 : items.filter(it => it._kw.length).length;
   $('#newcount').textContent = [nNew ? nNew + (nNew > 1 ? ' nouvelles depuis votre dernière visite' : ' nouvelle depuis votre dernière visite') : '',
@@ -650,39 +699,87 @@ function render(notice) {
       : '<div class="state"><strong>Aucune publication</strong>' + (q ? 'Aucun résultat pour cette recherche.' : 'Essayez une période plus longue ou un autre thème.') + '</div>';
     return;
   }
-  $('#list').innerHTML = items.map((it, i) => cardHTML(it, i, favMode)).join('');
+  $('#list').innerHTML = items.map((it, i) => cardHTML(it, i, favMode)).join('') + selFooter(selInfo, items.length);
   queueTitles(items.map(it => it.title));
   requestAnimationFrame(updateScrollers);
 }
 
-/* ---------- Filtre « Hors pratique » ---------- */
-function drawSpecBar(favMode, nHidden) {
-  const bar = $('#specBar'); if (!bar) return;
-  const list = hiddenSpecs();
-  bar.hidden = favMode || !list.length;
-  if (bar.hidden) return;
-  const names = list.map(k => SPEC_LABEL[k]).join(', ').toLowerCase();
-  bar.innerHTML = state.hideOff
-    ? '<span>Spécialités hors pratique affichées (' + names + ').</span><button class="chip" data-spec="on" aria-pressed="false">Les masquer</button>'
-    : '<span>' + (nHidden ? nHidden + (nHidden > 1 ? ' articles masqués' : ' article masqué') : 'Masqué') + ' : ' + names + '.</span>' +
-      '<button class="chip" data-spec="off" aria-pressed="true">Afficher</button>';
+/* ---------- Pied de liste de la sélection ---------- */
+function selFooter(info, n) {
+  if (!info) return cfg.selMode === 'all' && state.view === 'feed'
+    ? '<div class="selfoot"><p>Toutes les publications sont affichées.</p><button class="chip" data-sel="reset">Revenir à la sélection DOSE</button></div>' : '';
+  const rest = info.total - n;
+  if (rest <= 0) return '<div class="selfoot"><p>Sélection DOSE : ' + n + (n > 1 ? ' études retenues' : ' étude retenue') + ' sur ' + info.total + '.</p></div>';
+  const more = Math.max(0, info.eligible - n);
+  return '<div class="selfoot"><p>Sélection DOSE : les ' + n + ' études les plus utiles au bloc, sur ' + info.total + ' publications de la période.' +
+    ' Les autres (cas cliniques, lettres, protocoles, preprints, études hors bloc…) sont écartées.</p>' +
+    (more ? '<button class="chip" data-sel="more">Voir ' + Math.min(10, more) + ' de plus</button>' : '') +
+    '<button class="chip" data-sel="all">Tout afficher (' + info.total + ')</button></div>';
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('#specBar [data-spec]'); if (!b) return;
-  state.hideOff = b.dataset.spec === 'off'; render();
+  const b = e.target.closest('[data-sel]'); if (!b) return;
+  const v = b.dataset.sel;
+  if (v === 'more') state.more += 10;
+  else if (v === 'all') { cfg.selMode = 'all'; saveCfg(); drawSelSettings(); }
+  else if (v === 'reset') { cfg.selMode = 'sel'; state.more = 0; saveCfg(); drawSelSettings(); }
+  render();
 });
+function drawSelSettings() {
+  const box = $('#selSet'); if (!box) return;
+  const m = cfg.selMode || 'sel';
+  box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.selm === m)));
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('#selSet [data-selm]'); if (!b) return;
+  cfg.selMode = b.dataset.selm; state.more = 0; saveCfg(); drawSelSettings(); render();
+});
+
+/* ---------- Newsletter du lundi ---------- */
+$('#nlForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = $('#nlEmail').value.trim(), st = $('#nlState');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { st.textContent = 'Adresse e-mail invalide.'; return; }
+  $('#nlBtn').disabled = true; st.textContent = 'Envoi en cours…';
+  try {
+    const d = await api('/newsletter/subscribe', { method: 'POST', body: { email } });
+    st.textContent = d.pending === false ? 'Cette adresse est déjà inscrite.'
+      : 'C’est presque fini : ouvrez l’e-mail envoyé à ' + email + ' et confirmez votre inscription (pensez aux courriers indésirables).';
+    $('#nlEmail').value = '';
+  } catch (err) { st.textContent = 'Inscription impossible : ' + err.message + '.'; }
+  finally { $('#nlBtn').disabled = false; }
+});
+
+/* ---------- Filtre « Hors pratique » ----------
+   Cases à cocher : cochée = études de la spécialité masquées ; décochée = affichées.
+   Le même composant sert sous les filtres et dans les réglages. */
+function specBoxHTML(counts) {
+  const list = hiddenSpecs();
+  return SPECIALTIES.map(([k, l]) => {
+    const on = list.includes(k), n = counts ? counts[k] || 0 : null;
+    return '<button class="specck" role="checkbox" aria-checked="' + on + '" data-spec-k="' + k + '">' +
+      '<span class="box" aria-hidden="true">' + (on ? '✓' : '') + '</span><span class="lbl">' + l + '</span>' +
+      (n !== null ? '<span class="n">' + n + '</span>' : '') + '</button>';
+  }).join('');
+}
+function drawSpecBar(favMode, counts, nHidden) {
+  const bar = $('#specBar'); if (!bar) return;
+  bar.hidden = favMode;
+  if (favMode) return;
+  bar.innerHTML = '<div class="spechead"><b>Spécialités hors pratique</b>' +
+    '<span>Cochée : études masquées · décochée : études affichées</span></div>' +
+    '<div class="specgrid">' + specBoxHTML(counts) + '</div>' +
+    (nHidden ? '<p class="specnote">' + nHidden + (nHidden > 1 ? ' études masquées' : ' étude masquée') + ' sur cette période.</p>' : '');
+}
 function drawSpecSettings() {
   const box = $('#specSet'); if (!box) return;
-  const list = hiddenSpecs();
-  box.innerHTML = SPECIALTIES.map(([k, l]) =>
-    '<button class="chip" data-spec-k="' + k + '" aria-pressed="' + list.includes(k) + '">' + l + '</button>').join('');
+  box.innerHTML = specBoxHTML(null);
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('#specSet [data-spec-k]'); if (!b) return;
+  const b = e.target.closest('[data-spec-k]'); if (!b) return;
   const set = new Set(hiddenSpecs()), k = b.dataset.specK;
   set.has(k) ? set.delete(k) : set.add(k);
   cfg.hideSpecs = SPECIALTIES.map(x => x[0]).filter(x => set.has(x)); saveCfg();
-  state.hideOff = false; drawSpecSettings(); render();
+  drawSpecSettings(); render();
 });
 
 /* ---------- Interactions ---------- */
@@ -707,7 +804,7 @@ function segBind(sel, attr, cb) {
   });
 }
 bind('#periods', v => {
-  state.days = +v;
+  state.days = +v; state.more = 0;
   if (state.view === 'reg') { state.reg = null; state.regMsg = null; render(); } else load(false);
 });
 bind('#sources', v => { state.source = v; render(); });
@@ -874,7 +971,7 @@ function drawKw() {
     : '<span class="hint">Aucun mot-clé pour l’instant.</span>';
 }
 function openSettings() {
-  drawKw(); drawSpecSettings();
+  drawKw(); drawSpecSettings(); drawSelSettings();
   $('#ncbiKey').value = cfg.ncbiKey; $('#srvUrl').value = cfg.server; $('#srvToken').value = cfg.token; $('#syncCode').value = cfg.syncCode;
   $('#srvState').textContent = 'Connecté au serveur DOSE : point du jour, réglementation, IA et notifications actifs, rien à configurer.' +
     (cfg.token ? ' (Mode administrateur.)' : '');

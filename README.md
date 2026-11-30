@@ -39,6 +39,8 @@ Un petit robot anesthésiste, en bas à droite, répond à vos questions de prof
 Textes du **Journal officiel** (via l’API Légifrance) concernant l’exercice IADE et l’anesthésie, et actualités de la **SFAR**.
 
 ### Être prévenu
+- **Sélection DOSE** : une dizaine d’études par jour, 30 au maximum sur 30 jours, choisies pour la pratique au bloc (cas cliniques, lettres, protocoles, preprints et études hors bloc écartés) ; « Voir plus » ou « Tout afficher » pour le reste.
+- **Newsletter du lundi à 9 h** : 5 à 10 études de la semaine, résumées et analysées, avec liens et miniatures.
 - **Notification personnelle chaque matin** : nombre de nouvelles publications, dont recommandations et méta-analyses, et résultats sur **vos** mots-clés.
 - **Synchronisation** des articles À lire, notes et mots-clés entre iPhone et ordinateur.
 

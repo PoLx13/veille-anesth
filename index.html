@@ -330,8 +330,25 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .hero{background:linear-gradient(180deg,#021a1c 0%,#03171a 45%,#041315 100%)}
 .hero::before{display:none}
 .hero > h1.mast{margin:0;padding:0;font-size:0;line-height:0}
-.specbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0 0;padding:8px 10px;border-radius:12px;font-size:calc(12.5px * var(--fs,1));color:rgba(255,255,255,.82);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.22)}.specbar .chip{flex:none}
+.specbar{margin:10px 20px 0;padding:10px 12px 8px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.2);color:#fff}
+.spechead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;margin-bottom:8px}
+.spechead b{font-size:calc(13px * var(--fs,1));letter-spacing:.02em}.spechead span{font-size:calc(11.5px * var(--fs,1));opacity:.78}
+.specgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media (min-width:640px){.specgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.specck{display:flex;align-items:center;gap:8px;min-height:42px;padding:6px 10px;border-radius:12px;cursor:pointer;text-align:left;
+  font:inherit;font-size:calc(13.5px * var(--fs,1));color:inherit;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.25)}
+.specck .box{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:6px;border:2px solid currentColor;font-size:13px;font-weight:700;line-height:1}
+.specck[aria-checked="true"] .box{background:#7ff0e2;border-color:#7ff0e2;color:#062a2e}
+.specck[aria-checked="true"] .lbl{text-decoration:line-through;text-decoration-thickness:1px;opacity:.85}
+.specck .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.specck .n{flex:none;font-size:calc(11.5px * var(--fs,1));padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.14)}
+.specnote{margin:8px 0 0;font-size:calc(11.5px * var(--fs,1));opacity:.75}
+#specSet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;color:var(--ink)}
+#specSet .specck{background:var(--surface);border-color:var(--rule)}
+#specSet .specck[aria-checked="true"] .box{background:var(--teal);border-color:var(--teal);color:var(--bg)}
 .row.wrap{flex-wrap:wrap;overflow:visible}
+.selfoot{max-width:760px;margin:6px auto 30px;padding:14px 16px;border-radius:14px;background:var(--surface);border:1px solid var(--rule);color:var(--muted);font-size:calc(13px * var(--fs,1));text-align:center}.selfoot p{margin:0 0 10px}.selfoot .chip{margin:4px;color:var(--ink);background:transparent;border:1px solid var(--rule)}
+.nlform{display:flex;gap:8px;margin:6px 0}.nlform input{flex:1;min-width:0}
 .lookseg{display:flex;width:100%;margin:4px 0 10px}.lookseg button{flex:1;min-height:42px}.lookseg button[aria-pressed="true"]{background:var(--teal);color:var(--bg)}
 details.admin summary{cursor:pointer;font-size:calc(13px * var(--fs,1));opacity:.75;margin:6px 0}details.admin[open] summary{margin-bottom:8px}
 .mast img{display:block;width:100%;height:auto;max-height:56vh;object-fit:cover;object-position:50% 45%;
@@ -501,8 +518,8 @@ main{padding-bottom:90px}
 </div>
 <div class="tools tools2">
   <div class="seg" id="sortSeg" role="tablist" aria-label="Tri">
-    <button role="tab" data-sort="date" aria-selected="true">Récents</button>
-    <button role="tab" data-sort="score" aria-selected="false">Pertinents</button>
+    <button role="tab" data-sort="score" aria-selected="true">Pertinents</button>
+    <button role="tab" data-sort="date" aria-selected="false">Récents</button>
   </div>
   <div class="seg" id="favSeg" role="tablist" aria-label="Statut" hidden>
     <button role="tab" data-st="all" aria-selected="true">Tous</button>
@@ -542,9 +559,16 @@ main{padding-bottom:90px}
       <p class="hint" id="fsLabel"></p>
     </section>
     <section>
+      <h3>Nombre d’études</h3>
+      <p class="hint">La sélection DOSE retient les études les plus utiles au bloc : une dizaine par jour, 20 sur 7 jours, 30 au maximum sur 30 jours et plus. Les cas cliniques, lettres, protocoles, preprints et études hors bloc sont écartés.</p>
+      <div class="seg lookseg" id="selSet" role="group" aria-label="Nombre d’études">
+        <button data-selm="sel" aria-pressed="true">Sélection</button><button data-selm="large" aria-pressed="false">Sélection ×2</button><button data-selm="all" aria-pressed="false">Tout afficher</button>
+      </div>
+    </section>
+    <section>
       <h3>Spécialités hors pratique</h3>
-      <p class="hint">Les articles de ces spécialités sont masqués du fil (titre ou revue). Touchez pour choisir ; « Afficher » sous les filtres les montre ponctuellement. Les articles mis de côté restent toujours visibles.</p>
-      <div class="row wrap" id="specSet"></div>
+      <p class="hint"><strong>Cochée : études masquées. Décochée : études affichées.</strong> Repérage sur le titre et la revue. Les articles mis de côté dans « À lire » restent toujours visibles.</p>
+      <div id="specSet"></div>
     </section>
     <section>
       <h3>Mes mots-clés surveillés</h3>
@@ -556,6 +580,13 @@ main{padding-bottom:90px}
       <h3>Clé API NCBI (facultative)</h3>
       <p class="hint">Évite les blocages de PubMed en cas d’actualisations fréquentes. Gratuite sur votre compte NCBI (Account settings → API Key Management).</p>
       <input id="ncbiKey" placeholder="Clé NCBI" autocomplete="off" spellcheck="false">
+    </section>
+    <section>
+      <h3>Newsletter du lundi</h3>
+      <p class="hint">Chaque lundi à 9 h, par e-mail : les 5 à 10 études de la semaine les plus utiles à notre pratique au bloc, avec un résumé, ce qu’il faut retenir et un lien vers l’étude. Hors obstétrique, chirurgie cardiaque, thoracique et neurochirurgie.</p>
+      <form class="nlform" id="nlForm"><input id="nlEmail" type="email" placeholder="votre adresse e-mail" autocomplete="email" inputmode="email" required>
+      <button class="refresh" id="nlBtn">S’inscrire</button></form>
+      <p class="hint" id="nlState">Vous recevrez un e-mail pour confirmer. Désinscription en un clic dans chaque envoi.</p>
     </section>
     <section>
       <h3>Notifications</h3>
@@ -703,6 +734,6 @@ main{padding-bottom:90px}
   <p class="legal-copy">© 2026 Paul Amigo · DOSE · Daily Updates on Scientific Evidence</p>
 </footer>
 
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

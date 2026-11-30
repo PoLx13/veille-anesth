@@ -70,6 +70,29 @@ Rien à faire : le serveur utilise **Workers AI**, l'IA intégrée à Cloudflare
 - **Morphée** (discussion) utilise la même IA gratuite. Il est limité par `CHAT_DAILY_MAX` (200 questions par jour par défaut, tous utilisateurs confondus).
 - **Test** : lien « Régénérer le point du jour » sur `/setup`.
 
+### Newsletter du lundi (9 h)
+
+Chaque utilisateur s'inscrit dans **Réglages → Newsletter du lundi** et confirme son adresse par un e-mail (double opt-in). Chaque lundi à 9 h (heure de Paris), le serveur envoie les 5 à 10 études de la semaine les plus utiles au bloc, avec un résumé, ce qu'il faut retenir, la principale limite et un lien vers l'étude. Chaque e-mail contient un lien de désinscription en un clic.
+
+**Comment les études sont choisies** (`serveur/newsletter.js`) :
+1. PubMed, 7 derniers jours, même requête que l'app ;
+2. exclusions : cas cliniques, lettres, éditoriaux, protocoles, études animales ou de laboratoire, réanimation pure, douleur chronique, enseignement et organisation, obstétrique, chirurgie cardiaque, thoracique et neurochirurgie ;
+3. classement : niveau de preuve (lu dans le type PubMed puis dans le résumé), grande revue, thèmes du bloc ;
+4. les 14 meilleures sont lues par l'IA gratuite, qui note leur pertinence pour notre bloc (0 à 10), traduit le titre et rédige résumé, point à retenir et limite **à partir du seul résumé de l'étude** ; seules les études notées 6 ou plus sont retenues, 3 au plus par thème.
+
+La sélection est préparée le lundi vers 7 h 30, puis envoyée à 9 h.
+
+**Mise en route (une fois)** : l'envoi d'e-mails à n'importe quelle adresse demande un **nom de domaine** (environ 10 € par an) et un service d'envoi.
+1. Achetez un nom de domaine (par exemple chez Cloudflare : *Domain Registration → Register Domains*).
+2. Créez un compte gratuit sur **resend.com** (3 000 e-mails par mois, 100 par jour). Dans *Domains → Add Domain*, ajoutez votre domaine et créez les enregistrements DNS indiqués (automatique si le domaine est chez Cloudflare). Attendez le statut *Verified*.
+3. Dans Resend, *API Keys → Create API Key* (permission *Sending access*).
+4. Dans Cloudflare, Worker `veille-anesth` → *Settings → Variables and Secrets* :
+   - secret **`RESEND_API_KEY`** : la clé Resend ;
+   - secret **`NEWSLETTER_FROM`** : l'expéditeur, par exemple `DOSE <newsletter@votre-domaine.fr>`.
+5. Sur la page `/setup` : **Préparer la sélection de la semaine**, puis **Aperçu**, puis **Envoyer le test** à votre adresse.
+
+Au-delà de 100 inscrits, l'offre gratuite de Resend envoie 100 e-mails par jour : le serveur reprend automatiquement l'envoi le lendemain là où il s'était arrêté. Les miniatures des études sont dans le dossier `nl/` de l'app (une image par thème).
+
 ### Journal officiel (Légifrance)
 1. Créez un compte sur **piste.gouv.fr**. L'activation peut prendre quelques jours.
 2. Dans *Applications*, créez une application, puis abonnez-la à l'API **Légifrance** et acceptez les CGU.
@@ -97,7 +120,8 @@ Elle est facultative, mais utile si vous actualisez souvent. Créez-la sur ncbi.
 ---
 
 ## Sécurité
-- **Fonctions ouvertes à tous les utilisateurs de l'app**, sans code : point du jour, réglementation, « L'essentiel », Morphée, traduction, notifications et synchronisation. Le serveur les réserve à l'app publiée : une demande venue d'un autre site est refusée.
+- **Fonctions ouvertes à tous les utilisateurs de l'app**, sans code : point du jour, réglementation, « L'essentiel », Morphée, traduction, notifications, synchronisation et inscription à la newsletter.
+- **Newsletter** : inscription confirmée par e-mail (une demande par adresse et par heure au plus), validation par un bouton (les antivirus de messagerie qui ouvrent les liens ne valident rien), désinscription en un clic. Les adresses ne sont stockées que dans le KV du Worker. Le serveur les réserve à l'app publiée : une demande venue d'un autre site est refusée.
 - **Limites par appareil** (Rate Limiting de Cloudflare, gratuit) : 12 demandes d'IA et 60 demandes au total par minute. Les plafonds quotidiens `AI_DAILY_MAX` et `CHAT_DAILY_MAX` protègent en plus le quota gratuit d'IA.
 - **Le code d'administration (`APP_TOKEN`)** protège la page `/setup` (tests, envoi de notifications, clés), l'état du serveur, l'actualisation forcée de la réglementation et les mots-clés communs du point du jour. Ne le partagez pas, et ne l'écrivez pas dans GitHub.
 - Limite : un script hors navigateur peut imiter l'app. Les limites par appareil et les plafonds quotidiens bornent alors l'usage du quota gratuit.

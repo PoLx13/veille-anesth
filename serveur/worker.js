@@ -11,11 +11,15 @@
      /translate        Traduction anglais → français par l'IA gratuite
      /chat             Morphée, assistant IA d'anesthésie-réanimation (IA gratuite)
      /status           État de la configuration ; /setup = page d'aide (code saisi dans la page)
-   Tâches planifiées (Cron Triggers) :
-     « 30 6 * * * »  chaque matin : calcule le message du jour et l'envoie
-     « 0 7 * * 1 »   chaque lundi : e-mail des 10 articles marquants
+     /newsletter/...   Newsletter du lundi : inscription (double opt-in), confirmation, désinscription
+   Tâches planifiées (Cron Triggers, heure UTC) :
+     « 30 6 * * * »          chaque matin : point du jour, message du jour, notifications ;
+                             le lundi, prépare aussi la newsletter de la semaine
+     « 0 7 * * 1 », « 0 8 * * 1 »  lundi : envoi de la newsletter à 9 h, heure de Paris (été / hiver)
    Configuration : voir GUIDE-DEPLOIEMENT.md (variables et secrets).
    ===================================================================== */
+
+import { makeNewsletter } from './newsletter.js';
 
 /* Requête PubMed centrée sur l'anesthésie :
    sujet principal (MeSH « Majr ») OU mot du titre OU revue d'anesthésie,
@@ -48,7 +52,7 @@ const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
 // Spécialités non pratiquées dans notre bloc : reléguées dans les sélections (point du jour, e-mail).
 // Spécialités non pratiquées dans notre bloc (obstétrique, cardiaque, thoracique, neurologique) :
 // exclues du point du jour. Même liste que dans app.js (SPECIALTIES).
-const NOT_OUR_PRACTICE = /obstetric|cesarean|caesarean|c-section|labou?r (analgesia|epidural)|epidural labou?r|parturient|pregnan|postpartum|post-partum|peripartum|pre-?eclampsia|vaginal delivery|\bmaternal\b|cardiac surgery|cardiac an(a)?esthesi|heart surgery|open[- ]heart|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|repair|surgery)|aortic valve|mitral valve|\btavi\b|\btavr\b|cardiothoracic|sternotomy|heart transplant|congenital heart|aortic (arch|dissection)|thoracic surgery|thoracic an(a)?esthesi|thoracotomy|thoracoscop|\bvats\b|\brats\b|lung (resection|cancer surgery|transplant)|lobectomy|pneumonectomy|segmentectomy|one[- ]lung ventilation|lung isolation|double[- ]lumen|o?esophagectomy|mediastin|neurosurg|neuroan(a)?esthes|craniotomy|intracranial (tumou?r|surgery|aneurysm)|brain tumou?r|glioma|subarachnoid ha?emorrhage|aneurysmal subarachnoid|deep brain stimulation|spine surgery|spinal fusion|endovascular thrombectomy|mechanical thrombectomy/i;
+const NOT_OUR_PRACTICE = /obstetric|cesarean|caesarean|c-section|labou?r (analgesia|epidural)|epidural labou?r|parturient|pregnan|postpartum|post-partum|peripartum|pre-?eclampsia|vaginal delivery|maternal (hypotension|outcomes?|morbidity|mortality|death)|cardiac surgery|cardiac an(a)?esthesi|heart surgery|open[- ]heart|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|repair|surgery)|aortic valve|mitral valve|\btavi\b|\btavr\b|cardiothoracic|sternotomy|heart transplant|congenital heart|aortic (arch|dissection)|thoracic surgery|thoracic an(a)?esthesi|thoracotomy|thoracoscop|\bvats\b|\brats\b|lung (resection|cancer surgery|transplant)|lobectomy|pneumonectomy|segmentectomy|one[- ]lung ventilation|lung isolation|double[- ]lumen|o?esophagectomy|mediastin|neurosurg|neuroan(a)?esthes|craniotomy|intracranial (tumou?r|surgery|aneurysm)|brain tumou?r|glioma|subarachnoid ha?emorrhage|aneurysmal subarachnoid|deep brain stimulation|spine surgery|spinal fusion|endovascular thrombectomy|mechanical thrombectomy/i;
 // Revues de ces spécialités (testées sur le nom de la revue seulement).
 const NOT_OUR_JOURNAL = /Obstet|Gyn[a]?ecol|Matern|Perinat|Midwifery|Cardiothorac|Card Surg|Ann Thorac Surg|Thorac Surg|Thorac Dis|Thorac Oncol|J Thorac|Thorac Cardiovasc|Perfusion|Heart Surg|Neurosurg|Spine|Neurol Surg/i;
 const offPractice = (title, journal) => NOT_OUR_PRACTICE.test(title || '') || NOT_OUR_JOURNAL.test(journal || '');
@@ -352,7 +356,6 @@ async function newVapidKeys() {
 }
 
 /* ---------- E-mail hebdomadaire ---------- */
-async function weeklyTop(env) { return topPubmed(env, 7, 10); }
 async function topPubmed(env, days, n) {
   const kws = env.KV ? (await env.KV.get('keywords', 'json')) || [] : [];
   const s = await (await euPost(env, 'esearch.fcgi', { db: 'pubmed', retmode: 'json', retmax: '200', sort: 'relevance', datetype: 'edat', reldate: String(days), term: PUBMED_TERM })).json();
@@ -424,36 +427,10 @@ async function buildBrief(env, force) {
   return brief;
 }
 
-async function frTitles(env, titles) {
-  if (!aiReady(env) || !titles.length) return [];
-  try {
-    const t = await llm(env, 'Traduis en français médical chacun des titres d\'articles fournis. Réponds uniquement par un tableau JSON de chaînes, dans le même ordre, sans aucun autre texte.',
-      JSON.stringify(titles), 1500);
-    const arr = JSON.parse(t.slice(t.indexOf('['), t.lastIndexOf(']') + 1));
-    return Array.isArray(arr) && arr.length === titles.length ? arr : [];
-  } catch (e) { return []; }
-}
-async function sendWeeklyEmail(env) {
-  if (!env.RESEND_API_KEY || !env.EMAIL_TO) return { skipped: 'e-mail non configuré' };
-  const top = await weeklyTop(env);
-  const fr = await frTitles(env, top.map(x => x.title));
-  const week = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
-  const html = '<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#13262B">' +
-    '<h1 style="font-size:22px;margin:0 0 4px">DOSE · Veille d’Anesthésie</h1><p style="color:#5B6F73;margin:0 0 18px">Les 10 articles marquants de la semaine · ' + week + '</p>' +
-    (top.length ? top.map((x, i) => '<div style="padding:12px 0;border-top:1px solid #D3DEDC">' +
-      '<div style="font-size:12px;color:#5B6F73">' + (x.label ? '<b style="color:#B86E00">' + x.label + '</b> · ' : '') + escHtml(x.journal) + ' · ' + escHtml(x.date) + '</div>' +
-      '<a href="https://pubmed.ncbi.nlm.nih.gov/' + x.id + '/" style="color:#0E5A5A;font-weight:600;font-size:16px;text-decoration:none">' + escHtml(x.title) + '</a>' +
-      (fr[i] ? '<div style="font-style:italic;color:#13262B;margin-top:3px">' + escHtml(fr[i]) + '</div>' : '') + '</div>').join('')
-      : '<p>Aucune publication cette semaine.</p>') +
-    '<p style="font-size:12px;color:#5B6F73;margin-top:18px">Sélection automatique (niveau de preuve, revue, vos mots-clés). Titres français traduits automatiquement.</p></div>';
-  const r = await fetch('https://api.resend.com/emails', {
-    method: 'POST', headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.EMAIL_FROM || 'DOSE Veille <onboarding@resend.dev>', to: env.EMAIL_TO.split(',').map(s => s.trim()),
-      subject: 'DOSE · les 10 articles de la semaine en anesthésie', html })
-  });
-  if (!r.ok) throw new Error('Resend : erreur ' + r.status + ' ' + (await r.text()).slice(0, 200));
-  return { sent: top.length };
-}
+/* ---------- Newsletter du lundi (voir newsletter.js) ---------- */
+const WORKER_URL = env => (env.PUBLIC_URL || 'https://veille-anesth.asoulet-paul.workers.dev').replace(/\/+$/, '');
+let nlInst;
+const NL = () => nlInst || (nlInst = makeNewsletter({ euPost, eu, strip, llm, aiReady, offPractice, PUBMED_TERM, MAJOR, json, page, sha, escHtml }));
 
 /* ---------- Page d'aide /setup ----------
    La page est publique mais ne contient aucun secret : le code d'accès se saisit dans un champ,
@@ -461,7 +438,7 @@ async function sendWeeklyEmail(env) {
 function statusOf(env) {
   return { kv: !!env.KV, token: !!env.APP_TOKEN, tokenWeak: !!env.APP_TOKEN && String(env.APP_TOKEN).length < 16,
     legifrance: !!(env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET), rss: true,
-    ai: aiReady(env), push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), email: !!(env.RESEND_API_KEY && env.EMAIL_TO) };
+    ai: aiReady(env), push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), newsletter: !!(env.RESEND_API_KEY && env.NEWSLETTER_FROM) };
 }
 const SETUP_HTML = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>Serveur DOSE</title>
@@ -478,15 +455,21 @@ pre{white-space:pre-wrap;word-break:break-all;background:#EEF3F2;padding:12px;bo
 <button data-a="/setup/push">Envoyer une notification maintenant</button>
 <button data-a="/setup/brief">Régénérer le point du jour</button>
 <button data-a="/setup/reg">Tester la réglementation (30 jours)</button>
-<button data-a="/setup/email">Envoyer l’e-mail hebdomadaire maintenant</button>
 <button data-a="/setup/digest">Calculer le message du jour</button>
+<h2>Newsletter du lundi</h2>
+<button data-a="/setup/newsletter/build">Préparer la sélection de la semaine</button>
+<button data-a="/setup/newsletter/preview">Aperçu</button>
+<p>Envoyer un test à :</p><input id="to" type="email" placeholder="votre adresse e-mail" autocomplete="email">
+<p><button data-a="/setup/newsletter/test">Envoyer le test</button>
+<button data-a="/setup/newsletter/send" data-confirm="Envoyer la newsletter de la semaine à tous les inscrits maintenant ?">Envoyer à tous les inscrits maintenant</button></p>
 <h2>Résultat</h2><pre id="out">—</pre></div>
 <script src="/setup.js"></script></html>`;
 const SETUP_JS = `"use strict";
 let tok = '';
 const $ = s => document.querySelector(s);
-async function call(path) {
-  const r = await fetch(path, { method: 'POST', headers: { 'X-App-Token': tok } });
+async function call(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: Object.assign({ 'X-App-Token': tok }, body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined });
   const d = await r.json().catch(() => ({ error: 'réponse illisible' }));
   if (!r.ok) throw new Error(d.error || ('erreur ' + r.status));
   return d;
@@ -500,15 +483,17 @@ $('#f').addEventListener('submit', async e => {
     [[s.kv, 'Stockage KV', 'liaison KV absente'], [s.ai, 'IA gratuite (point du jour, L’essentiel, traductions)', 'liaison Workers AI « AI » absente'],
      [s.push, 'Notifications', 'ajoutez les secrets VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY (bouton « Générer des clés »)'],
      [s.legifrance, 'Journal officiel', 'secrets PISTE_CLIENT_ID et PISTE_CLIENT_SECRET'],
-     [s.email, 'E-mail hebdomadaire', 'secrets RESEND_API_KEY et EMAIL_TO'],
+     [s.newsletter, 'Newsletter du lundi' + (s.newsletter ? ' (' + s.subscribers + ' inscrit' + (s.subscribers > 1 ? 's' : '') + ')' : ''), 'secret RESEND_API_KEY et variable NEWSLETTER_FROM (voir le guide)'],
      [!s.tokenWeak, 'Code d’accès robuste', 'moins de 16 caractères : choisissez un code plus long']].forEach(x => ul.appendChild(row(...x)));
     $('#f').classList.add('hidden'); $('#panel').classList.remove('hidden');
   } catch (err) { alert('Connexion refusée : ' + err.message); }
 });
 document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', async () => {
-  $('#out').textContent = 'En cours…';
+  if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+  $('#out').textContent = 'En cours… (la préparation de la newsletter peut prendre une à deux minutes)';
   try {
-    const d = await call(b.dataset.a);
+    const d = await call(b.dataset.a, b.dataset.a === '/setup/newsletter/test' ? { to: $('#to').value.trim() } : null);
+    if (d.preview) { window.open(d.preview, '_blank', 'noopener'); }
     $('#out').textContent = d.VAPID_PUBLIC_KEY
       ? 'Copiez ces deux valeurs comme SECRETS du Worker (Settings → Variables and Secrets), puis cliquez Deploy :\\n\\nVAPID_PUBLIC_KEY\\n' + d.VAPID_PUBLIC_KEY + '\\n\\nVAPID_PRIVATE_KEY\\n' + d.VAPID_PRIVATE_KEY + '\\n\\nAttention : chaque clic génère une nouvelle paire.'
       : JSON.stringify(d, null, 2);
@@ -646,7 +631,24 @@ async function route(req, env, url) {
     const d = env.KV && ((id && await env.KV.get('digest:' + id, 'json')) || await env.KV.get('digest', 'json'));
     return json(d || { title: 'DOSE · Veille d’Anesthésie', body: 'De nouvelles publications vous attendent.' });
   }
+  // Newsletter : pages ouvertes depuis les e-mails (confirmation, désinscription, aperçu à usage unique)
+  if (p === '/newsletter/confirm' && (m === 'GET' || m === 'POST')) return env.KV ? NL().confirm(env, req, url) : json({ error: 'KV absent' }, 501);
+  if (p === '/newsletter/unsubscribe' && (m === 'GET' || m === 'POST')) return env.KV ? NL().unsubscribe(env, req, url) : json({ error: 'KV absent' }, 501);
+  if (p === '/newsletter/preview' && m === 'GET' && env.KV) {
+    const k = (url.searchParams.get('k') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const issue = k && await env.KV.get('nl:prev:' + k, 'json');
+    if (!issue) return json({ error: 'aperçu expiré' }, 404);
+    return page(NL().renderEmail(env, issue, { unsub: '#' }), 'text/html; charset=utf-8',
+      "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  }
   const admin = authed(req, env);
+  if (p === '/newsletter/subscribe' && m === 'POST') {
+    if (!admin && !fromApp(req, env)) return json({ error: 'accès réservé à l’app DOSE' }, 403);
+    if (!(await allowed(req, env, '/resume'))) return json({ error: 'trop de demandes, réessayez dans une minute' }, 429);
+    if (!env.KV) return json({ error: 'stockage KV non configuré' }, 501);
+    const b = await readJSON(req, 2000);
+    return json(await NL().subscribe(env, WORKER_URL(env), b.email));
+  }
   // Fonctions ouvertes à tous les utilisateurs de l'app (sans code d'accès) :
   // réservées à l'app publiée (en-tête Origin) et limitées par appareil.
   if (!admin && PUBLIC_ROUTES.test(p)) {
@@ -667,11 +669,29 @@ async function route(req, env, url) {
     if (!(await allowed(req, env, p))) return json({ error: 'trop de demandes, réessayez dans une minute' }, 429);
   }
 
-  if (p === '/status') return json(statusOf(env));
+  if (p === '/status') return json(Object.assign(statusOf(env), { subscribers: env.KV ? await NL().count(env) : 0 }));
+  if (p.startsWith('/setup/newsletter/')) {
+    if (!env.KV) return json({ error: 'stockage KV non configuré' }, 501);
+    const a = p.slice(18);
+    if (a === 'build') { const i = await NL().buildIssue(env, true); return json({ semaine: i.week, retenues: i.items.length, examinees: i.screened, etudes: i.items.map(x => x.pertinence + '/10 · ' + x.titre) }); }
+    if (a === 'preview') {
+      const issue = await NL().buildIssue(env, false), k = crypto.randomUUID().replace(/-/g, '');
+      await env.KV.put('nl:prev:' + k, JSON.stringify(issue), { expirationTtl: 600 });
+      return json({ preview: WORKER_URL(env) + '/newsletter/preview?k=' + k, retenues: issue.items.length });
+    }
+    if (a === 'test') {
+      if (!NL().ready(env)) return json({ error: 'newsletter non configurée (RESEND_API_KEY, NEWSLETTER_FROM)' }, 501);
+      const b = await readJSON(req, 2000), to = String(b.to || '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ error: 'adresse de test invalide' }, 400);
+      const issue = await NL().buildIssue(env, false);
+      await NL().resend(env, '/emails', NL().message(env, WORKER_URL(env), issue, { id: 'test', u: 'test', email: to }));
+      return json({ ok: true, envoye_a: to, retenues: issue.items.length });
+    }
+    if (a === 'send') return json(await NL().sendAll(env, WORKER_URL(env)));
+  }
   if (p === '/setup/vapid') return json(await newVapidKeys());
   if (p === '/setup/digest') return json(await buildDigest(env));
   if (p === '/setup/push') { await buildDigest(env); return json(await sendPushAll(env)); }
-  if (p === '/setup/email') return json(await sendWeeklyEmail(env));
   if (p === '/setup/reg') return json(await getReg(env, 30, true));
   if (p === '/setup/brief') return json(await buildBrief(env, true));
   if (p === '/brief' && m === 'GET') return json(await buildBrief(env, false));
@@ -735,7 +755,10 @@ export default {
     return out;
   },
   async scheduled(event, env, ctx) {
-    if (event.cron === '0 7 * * 1') ctx.waitUntil(sendWeeklyEmail(env));
-    else ctx.waitUntil(buildBrief(env, false).catch(() => {}).then(() => buildDigest(env)).then(() => sendPushAll(env)));
+    if (/^0 [78] \* \* 1$/.test(event.cron)) ctx.waitUntil(NL().cron(env, WORKER_URL(env), 'send'));
+    else {
+      ctx.waitUntil(buildBrief(env, false).catch(() => {}).then(() => buildDigest(env)).then(() => sendPushAll(env)));
+      ctx.waitUntil(NL().cron(env, WORKER_URL(env), 'build'));
+    }
   }
 };

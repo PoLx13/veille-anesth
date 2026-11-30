@@ -30,7 +30,7 @@ simple = { limit = 12, period = 60 }
 
 [triggers]
 # Heures en UTC : 6 h 30 UTC = 7 h 30 à Paris en hiver (8 h 30 en été).
-crons = ["30 6 * * *"]
+crons = ["30 6 * * *", "0 7 * * 1", "0 8 * * 1"]
 
 [vars]
 # Seule l'app publiée sur GitHub Pages peut interroger le serveur.
@@ -38,6 +38,10 @@ ALLOWED_ORIGIN = "https://polx13.github.io"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 AI_DAILY_MAX = "150"
 VAPID_SUBJECT = "https://polx13.github.io/veille-anesth/"
+# Newsletter : adresse de l'app (images, liens) et du serveur (confirmation, désinscription).
+APP_URL = "https://polx13.github.io/veille-anesth/"
+PUBLIC_URL = "https://veille-anesth.asoulet-paul.workers.dev"
+# RESEND_API_KEY et NEWSLETTER_FROM : secrets à définir dans Cloudflare (voir GUIDE-DEPLOIEMENT.md, Newsletter)
 # RSS_FEEDS = '[{"name":"SFAR","url":"https://sfar.org/feed/"}]'
 # REG_QUERIES = '["infirmier anesthésiste","surveillance post-interventionnelle"]'
 
