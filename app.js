@@ -648,6 +648,7 @@ function setChrome() {
   $('#favView').setAttribute('aria-pressed', v === 'favs');
   $('#sortSeg').hidden = v === 'reg';
   $('#brief').hidden = v !== 'feed';
+  $('#specBar').hidden = v !== 'feed';      // filtre des spécialités : onglet Publications seulement
   $('#favSeg').hidden = $('#exportBtn').hidden = v !== 'favs';
 }
 function render(notice) {
