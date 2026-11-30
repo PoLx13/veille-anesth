@@ -103,6 +103,11 @@ La sélection est préparée le lundi vers 7 h 30, puis envoyée à 9 h.
 - Les variables `NL_DAILY_MAX`, `NL_MONTHLY_MAX` et `NL_MAX_SUBSCRIBERS` permettent de **baisser** ces plafonds ; elles ne peuvent pas les dépasser.
 - Bouton **Quota gratuit utilisé** sur la page `/setup` : inscrits, envois du jour et du mois.
 
+**Boîte principale plutôt que « Promotions » (Gmail).** Le classement est décidé par Gmail, rien ne le garantit. Pour mettre toutes les chances de son côté :
+- mise en page « lettre » par défaut : message sobre, peu d’images, un seul lien par étude, pas de boutons ni de texte caché, objet simple (variable `NL_STYLE = riche` pour revenir à la version avec bannière et boutons) ;
+- l’e-mail de confirmation demande d’ajouter l’expéditeur aux contacts : les messages d’un contact arrivent en principe dans « Principale » ;
+- si un message arrive dans « Promotions », le faire glisser vers « Principale » et accepter quand Gmail propose de le faire pour les suivants.
+
 Brevo (gratuit, 300 e-mails par jour) peut remplacer Resend : créez un compte sur brevo.com, déclarez l'adresse d'expédition (ou authentifiez votre domaine, recommandé pour ne pas finir en courrier indésirable), créez une clé API, puis mettez-la dans le secret **`BREVO_API_KEY`** à la place de `RESEND_API_KEY`. Les miniatures des études sont dans le dossier `nl/` de l'app (une image par thème).
 
 ### Journal officiel (Légifrance)

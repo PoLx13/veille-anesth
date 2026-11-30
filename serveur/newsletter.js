@@ -169,7 +169,49 @@ export function makeNewsletter(H) {
   /* ---------- 3. Mise en forme de l'e-mail ---------- */
   const LEVEL_COLOR = { 'Recommandation': '#7A4BD1', 'Méta-analyse': '#1E7A46', 'Revue systématique': '#1E7A46', 'Essai randomisé': '#0E6E6A',
     'Observationnel': '#8A6A12', 'Étude clinique': '#56676B' };
+  /* Deux mises en page :
+     - « lettre » (par défaut) : ressemble à un message professionnel écrit à la main — peu d'images, un seul lien
+       par étude, pas de boutons ni de texte caché. Gmail classe moins souvent ce type de message dans « Promotions ».
+     - « riche » (NL_STYLE = riche) : bannière, miniatures et boutons, plus visuelle mais plus souvent classée « Promotions ». */
+  function renderLetter(env, issue, opts) {
+    const app = APP(env), e = escHtml;
+    const from = new Date(issue.from + 'T12:00:00'), to = new Date(issue.to + 'T12:00:00');
+    const n = issue.items.length, unsub = opts && opts.unsub;
+    const item = (it, i) => `
+<tr><td style="padding:18px 0 0 0;border-top:1px solid #E1E8E7">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+    <td width="56" valign="top" style="padding:2px 14px 0 0"><img src="${app}nl/${it.theme}.jpg" width="56" height="56" alt="" style="display:block;width:56px;height:56px;border-radius:10px;border:0"></td>
+    <td valign="top" style="font-size:15px;line-height:1.55;color:#1F2D30">
+      <div style="font-size:12px;color:#5F7276;margin-bottom:2px">${i + 1}. ${e(THEMES[it.theme] || 'Périopératoire')} · ${e(it.level)}${it.design ? ' · ' + e(it.design) : ''}</div>
+      <a href="${e(it.url)}" style="color:#0B5C58;font-weight:700;font-size:16px;text-decoration:underline">${e(it.titre)}</a>
+      <div style="font-size:12.5px;color:#5F7276;margin:2px 0 8px">${e(it.journal)}</div>
+      ${e(it.resume)}
+      ${it.a_retenir ? `<div style="margin-top:8px"><b>À retenir au bloc :</b> ${e(it.a_retenir)}</div>` : ''}
+      ${it.limites ? `<div style="margin-top:6px;font-size:13px;color:#5F7276">Limite : ${e(it.limites)}</div>` : ''}
+    </td></tr></table>
+</td></tr>`;
+    return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DOSE</title></head>
+<body style="margin:0;padding:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 16px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px">
+  <tr><td style="font-size:15px;line-height:1.6;color:#1F2D30;padding-bottom:16px">
+    <div style="font-size:20px;font-weight:800;letter-spacing:.04em;color:#0B3A3E">DOSE <span style="font-weight:500;color:#0B5C58;letter-spacing:0">· Veille d’Anesthésie</span></div>
+    <p style="margin:14px 0 0">Bonjour,</p>
+    <p style="margin:10px 0 0">Voici les ${n} étude${n > 1 ? 's' : ''} de la semaine du ${e(frDate(from))} au ${e(frDate(to, true))} retenue${n > 1 ? 's' : ''} pour notre pratique au bloc, sur ${issue.screened} publications d’anesthésie. Obstétrique, chirurgie cardiaque, thoracique et neurochirurgie exclues.</p>
+  </td></tr>
+  ${n ? issue.items.map(item).join('') : '<tr><td style="font-size:15px;color:#1F2D30">Aucune étude suffisamment pertinente pour notre pratique cette semaine.</td></tr>'}
+  <tr><td style="padding-top:22px;border-top:1px solid #E1E8E7;font-size:14px;line-height:1.6;color:#1F2D30">
+    Bonne semaine au bloc,<br>Paul · DOSE
+  </td></tr>
+  <tr><td style="padding-top:18px;font-size:12px;line-height:1.6;color:#6B7C80">
+    Résumés et analyses rédigés automatiquement par IA à partir des résumés des études : vérifiez la publication originale avant de modifier une pratique. Ce message ne remplace ni les recommandations des sociétés savantes ni les RCP.<br>
+    Pour recevoir DOSE dans votre boîte principale : ajoutez l’expéditeur à vos contacts.<br>
+    Application : <a href="${app}" style="color:#0B5C58">${e(app.replace(/^https:\/\//, '').replace(/\/$/, ''))}</a>${unsub ? ` · <a href="${e(unsub)}" style="color:#6B7C80">se désinscrire</a>` : ''}
+  </td></tr>
+</table></td></tr></table></body></html>`;
+  }
   function renderEmail(env, issue, opts) {
+    if (String(env.NL_STYLE || 'lettre').toLowerCase() !== 'riche') return renderLetter(env, issue, opts);
     const app = APP(env), e = escHtml;
     const from = new Date(issue.from + 'T12:00:00'), to = new Date(issue.to + 'T12:00:00');
     const span = 'Semaine du ' + frDate(from) + ' au ' + frDate(to, true);
@@ -224,7 +266,7 @@ export function makeNewsletter(H) {
 </table></td></tr></table></body></html>`;
   }
   function renderText(issue, unsub) {
-    return 'DOSE · La sélection de la semaine\n\n' + issue.items.map((it, i) => (i + 1) + '. ' + it.titre + '\n' + it.level + ' · ' + it.journal +
+    return 'Bonjour,\n\nVoici les études de la semaine retenues pour notre pratique au bloc.\n\n' + issue.items.map((it, i) => (i + 1) + '. ' + it.titre + '\n' + it.level + ' · ' + it.journal +
       '\n' + it.resume + '\nÀ retenir : ' + it.a_retenir + '\n' + it.url + '\n').join('\n') + (unsub ? '\nSe désinscrire : ' + unsub : '');
   }
 
@@ -267,7 +309,7 @@ export function makeNewsletter(H) {
     if (msgs.length === 1) return api('https://api.resend.com/emails', auth, one(msgs[0]));
     for (let i = 0; i < msgs.length; i += 100) await api('https://api.resend.com/emails/batch', auth, msgs.slice(i, i + 100).map(one));
   }
-  const subject = issue => 'DOSE · ' + issue.items.length + ' études pour le bloc cette semaine';
+  const subject = issue => 'Veille anesthésie de la semaine : ' + issue.items.length + ' étude' + (issue.items.length > 1 ? 's' : '') + ' pour le bloc';
   function message(env, origin, issue, sub) {
     const unsub = origin + '/newsletter/unsubscribe?id=' + sub.id + '&t=' + sub.u;
     return { to: sub.email, subject: subject(issue), html: renderEmail(env, issue, { unsub }), text: renderText(issue, unsub),
@@ -327,14 +369,17 @@ h1{font-size:22px;margin:0 0 10px}p{color:#B9CDCB}button,a.b{font:inherit;font-w
     await env.KV.put('nl:pend:' + t, JSON.stringify({ email, at: Date.now() }), { expirationTtl: 2 * 86400 });
     await env.KV.put('nl:ask:' + id, '1', { expirationTtl: 3600 });
     const link = origin + '/newsletter/confirm?t=' + t;
-    await sendMail(env, [{ to: email, subject: 'Confirmez votre inscription à la newsletter DOSE',
-      html: `<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#13262B">
-<img src="${APP(env)}logo-dose.jpg" width="520" alt="DOSE" style="width:100%;border-radius:14px;display:block">
-<h2 style="margin:20px 0 8px">Une dernière étape</h2>
-<p>Pour recevoir chaque lundi à 9 h la sélection DOSE des études d’anesthésie utiles au bloc, confirmez votre adresse :</p>
-<p style="margin:22px 0"><a href="${link}" style="background:#0E5A5A;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:600">Confirmer mon inscription</a></p>
-<p style="font-size:13px;color:#5B6F73">Si vous n’êtes pas à l’origine de cette demande, ignorez ce message : aucune inscription ne sera faite.</p></div>`,
-      text: 'Confirmez votre inscription à la newsletter DOSE : ' + link }]);
+    await sendMail(env, [{ to: email, subject: 'Confirmez votre inscription à la veille DOSE',
+      html: `<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;padding:20px 16px;color:#1F2D30;font-size:15px;line-height:1.6">
+<p>Bonjour,</p>
+<p>Pour recevoir chaque lundi à 9 h la sélection DOSE des études d’anesthésie utiles au bloc, confirmez votre adresse :<br>
+<a href="${link}" style="color:#0B5C58;font-weight:700">${link}</a></p>
+<p><b>Pour que DOSE arrive dans votre boîte principale</b> et non dans « Promotions » :<br>
+1. ajoutez l’expéditeur de ce message à vos contacts ;<br>
+2. si un message DOSE arrive dans « Promotions », faites-le glisser vers « Principale » puis répondez « Oui » quand Gmail propose de le faire pour les prochains.</p>
+<p>Si vous n’êtes pas à l’origine de cette demande, ignorez ce message : aucune inscription ne sera faite.</p>
+<p>Paul · DOSE · Veille d’Anesthésie</p></div>`,
+      text: 'Bonjour,\n\nConfirmez votre inscription à la veille DOSE : ' + link + '\n\nPour que DOSE arrive dans votre boîte principale : ajoutez l’expéditeur à vos contacts ; si un message arrive dans « Promotions », faites-le glisser vers « Principale ».\n\nPaul · DOSE' }]);
     return { ok: true, pending: true };
   }
   async function confirm(env, req, url) {

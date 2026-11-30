@@ -41,6 +41,7 @@ VAPID_SUBJECT = "https://polx13.github.io/veille-anesth/"
 # Newsletter : adresse de l'app (images, liens) et du serveur (confirmation, désinscription).
 APP_URL = "https://polx13.github.io/veille-anesth/"
 PUBLIC_URL = "https://veille-anesth.asoulet-paul.workers.dev"
+# NL_STYLE = "lettre" (défaut, mieux classé par Gmail) ou "riche"
 # RESEND_API_KEY et NEWSLETTER_FROM : secrets à définir dans Cloudflare (voir GUIDE-DEPLOIEMENT.md, Newsletter)
 # RSS_FEEDS = '[{"name":"SFAR","url":"https://sfar.org/feed/"}]'
 # REG_QUERIES = '["infirmier anesthésiste","surveillance post-interventionnelle"]'
