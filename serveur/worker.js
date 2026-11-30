@@ -438,7 +438,7 @@ const NL = () => nlInst || (nlInst = makeNewsletter({ euPost, eu, strip, llm, ai
 function statusOf(env) {
   return { kv: !!env.KV, token: !!env.APP_TOKEN, tokenWeak: !!env.APP_TOKEN && String(env.APP_TOKEN).length < 16,
     legifrance: !!(env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET), rss: true,
-    ai: aiReady(env), push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), newsletter: !!(env.RESEND_API_KEY && env.NEWSLETTER_FROM) };
+    ai: aiReady(env), push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), newsletter: !!((env.RESEND_API_KEY || env.BREVO_API_KEY) && env.NEWSLETTER_FROM) };
 }
 const SETUP_HTML = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>Serveur DOSE</title>
@@ -459,6 +459,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:#EEF3F2;padding:12px;bo
 <h2>Newsletter du lundi</h2>
 <button data-a="/setup/newsletter/build">Préparer la sélection de la semaine</button>
 <button data-a="/setup/newsletter/preview">Aperçu</button>
+<button data-a="/setup/newsletter/quota">Quota gratuit utilisé</button>
 <p>Envoyer un test à :</p><input id="to" type="email" placeholder="votre adresse e-mail" autocomplete="email">
 <p><button data-a="/setup/newsletter/test">Envoyer le test</button>
 <button data-a="/setup/newsletter/send" data-confirm="Envoyer la newsletter de la semaine à tous les inscrits maintenant ?">Envoyer à tous les inscrits maintenant</button></p>
@@ -483,7 +484,7 @@ $('#f').addEventListener('submit', async e => {
     [[s.kv, 'Stockage KV', 'liaison KV absente'], [s.ai, 'IA gratuite (point du jour, L’essentiel, traductions)', 'liaison Workers AI « AI » absente'],
      [s.push, 'Notifications', 'ajoutez les secrets VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY (bouton « Générer des clés »)'],
      [s.legifrance, 'Journal officiel', 'secrets PISTE_CLIENT_ID et PISTE_CLIENT_SECRET'],
-     [s.newsletter, 'Newsletter du lundi' + (s.newsletter ? ' (' + s.subscribers + ' inscrit' + (s.subscribers > 1 ? 's' : '') + ')' : ''), 'secret RESEND_API_KEY et variable NEWSLETTER_FROM (voir le guide)'],
+     [s.newsletter, 'Newsletter du lundi' + (s.newsletter ? ' (' + s.subscribers + ' inscrit' + (s.subscribers > 1 ? 's' : '') + ')' : ''), 'secrets RESEND_API_KEY (ou BREVO_API_KEY) et NEWSLETTER_FROM (voir le guide)'],
      [!s.tokenWeak, 'Code d’accès robuste', 'moins de 16 caractères : choisissez un code plus long']].forEach(x => ul.appendChild(row(...x)));
     $('#f').classList.add('hidden'); $('#panel').classList.remove('hidden');
   } catch (err) { alert('Connexion refusée : ' + err.message); }
@@ -680,14 +681,15 @@ async function route(req, env, url) {
       return json({ preview: WORKER_URL(env) + '/newsletter/preview?k=' + k, retenues: issue.items.length });
     }
     if (a === 'test') {
-      if (!NL().ready(env)) return json({ error: 'newsletter non configurée (RESEND_API_KEY, NEWSLETTER_FROM)' }, 501);
+      if (!NL().ready(env)) return json({ error: 'newsletter non configurée (RESEND_API_KEY ou BREVO_API_KEY, et NEWSLETTER_FROM)' }, 501);
       const b = await readJSON(req, 2000), to = String(b.to || '').trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ error: 'adresse de test invalide' }, 400);
       const issue = await NL().buildIssue(env, false);
-      await NL().resend(env, '/emails', NL().message(env, WORKER_URL(env), issue, { id: 'test', u: 'test', email: to }));
-      return json({ ok: true, envoye_a: to, retenues: issue.items.length });
+      await NL().sendMail(env, [NL().message(env, WORKER_URL(env), issue, { id: 'test', u: 'test', email: to })]);
+      return json({ ok: true, envoye_a: to, retenues: issue.items.length, quota: await NL().quota(env) });
     }
-    if (a === 'send') return json(await NL().sendAll(env, WORKER_URL(env)));
+    if (a === 'send') return json(Object.assign(await NL().sendAll(env, WORKER_URL(env)), { quota: await NL().quota(env) }));
+    if (a === 'quota') return json(await NL().quota(env));
   }
   if (p === '/setup/vapid') return json(await newVapidKeys());
   if (p === '/setup/digest') return json(await buildDigest(env));

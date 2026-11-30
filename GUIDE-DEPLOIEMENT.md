@@ -84,14 +84,26 @@ La sélection est préparée le lundi vers 7 h 30, puis envoyée à 9 h.
 
 **Mise en route (une fois)** : l'envoi d'e-mails à n'importe quelle adresse demande un **nom de domaine** (environ 10 € par an) et un service d'envoi.
 1. Achetez un nom de domaine (par exemple chez Cloudflare : *Domain Registration → Register Domains*).
-2. Créez un compte gratuit sur **resend.com** (3 000 e-mails par mois, 100 par jour). Dans *Domains → Add Domain*, ajoutez votre domaine et créez les enregistrements DNS indiqués (automatique si le domaine est chez Cloudflare). Attendez le statut *Verified*.
+2. Créez un compte gratuit sur **resend.com** (3 000 e-mails par mois, 100 par jour) — ou sur **brevo.com** (300 par jour, voir plus bas). Dans *Domains → Add Domain*, ajoutez votre domaine et créez les enregistrements DNS indiqués (automatique si le domaine est chez Cloudflare). Attendez le statut *Verified*.
 3. Dans Resend, *API Keys → Create API Key* (permission *Sending access*).
 4. Dans Cloudflare, Worker `veille-anesth` → *Settings → Variables and Secrets* :
    - secret **`RESEND_API_KEY`** : la clé Resend ;
    - secret **`NEWSLETTER_FROM`** : l'expéditeur, par exemple `DOSE <newsletter@votre-domaine.fr>`.
 5. Sur la page `/setup` : **Préparer la sélection de la semaine**, puis **Aperçu**, puis **Envoyer le test** à votre adresse.
 
-Au-delà de 100 inscrits, l'offre gratuite de Resend envoie 100 e-mails par jour : le serveur reprend automatiquement l'envoi le lendemain là où il s'était arrêté. Les miniatures des études sont dans le dossier `nl/` de l'app (une image par thème).
+**Limité pour rester gratuit.** Le serveur compte chaque e-mail envoyé (confirmations, tests et newsletter) et refuse d'aller au-delà de l'offre gratuite :
+
+| Service | Offre gratuite | Plafond appliqué | Inscrits au maximum |
+|---|---|---|---|
+| Resend (`RESEND_API_KEY`) | 100 e-mails/jour, 3 000/mois | 95/jour, 2 900/mois | 80 |
+| Brevo (`BREVO_API_KEY`) | 300 e-mails/jour | 290/jour, 8 700/mois | 250 |
+
+- Quand la liste est pleine, l'app affiche « la liste est complète » et l'inscription est refusée.
+- Si le plafond du jour est atteint (par exemple après beaucoup de tests), le reste de la newsletter part le lendemain matin, automatiquement.
+- Les variables `NL_DAILY_MAX`, `NL_MONTHLY_MAX` et `NL_MAX_SUBSCRIBERS` permettent de **baisser** ces plafonds ; elles ne peuvent pas les dépasser.
+- Bouton **Quota gratuit utilisé** sur la page `/setup` : inscrits, envois du jour et du mois.
+
+Brevo (gratuit, 300 e-mails par jour) peut remplacer Resend : créez un compte sur brevo.com, déclarez l'adresse d'expédition (ou authentifiez votre domaine, recommandé pour ne pas finir en courrier indésirable), créez une clé API, puis mettez-la dans le secret **`BREVO_API_KEY`** à la place de `RESEND_API_KEY`. Les miniatures des études sont dans le dossier `nl/` de l'app (une image par thème).
 
 ### Journal officiel (Légifrance)
 1. Créez un compte sur **piste.gouv.fr**. L'activation peut prendre quelques jours.

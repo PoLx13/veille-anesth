@@ -54,7 +54,18 @@ Règles impératives : n'utilise QUE les informations du résumé fourni, n'inve
 export function makeNewsletter(H) {
   const { euPost, eu, strip, llm, aiReady, offPractice, PUBMED_TERM, MAJOR, json, page, sha, escHtml } = H;
   const APP = env => (env.APP_URL || 'https://polx13.github.io/veille-anesth/').replace(/\/?$/, '/');
-  const ready = env => !!(env.KV && env.RESEND_API_KEY && env.NEWSLETTER_FROM);
+  // Service d'envoi : Resend (clé RESEND_API_KEY) ou Brevo (clé BREVO_API_KEY), tous deux gratuits dans ces limites.
+  const provider = env => env.RESEND_API_KEY ? 'resend' : env.BREVO_API_KEY ? 'brevo' : null;
+  const ready = env => !!(env.KV && provider(env) && env.NEWSLETTER_FROM);
+  /* Plafonds pour rester dans les offres gratuites (marge de sécurité incluse) :
+       Resend gratuit : 100 e-mails/jour, 3 000/mois  →  95/jour, 2 900/mois, 80 inscrits
+       Brevo gratuit  : 300 e-mails/jour              →  290/jour, 8 700/mois, 250 inscrits
+     Modifiables par les variables NL_DAILY_MAX, NL_MONTHLY_MAX, NL_MAX_SUBSCRIBERS (sans dépasser l'offre gratuite). */
+  function limits(env) {
+    const d = provider(env) === 'brevo' ? { day: 290, month: 8700, subs: 250 } : { day: 95, month: 2900, subs: 80 };
+    const n = (v, dflt) => { const x = Math.floor(+v); return x > 0 ? Math.min(x, dflt) : dflt; };   // jamais au-delà du gratuit
+    return { day: n(env.NL_DAILY_MAX, d.day), month: n(env.NL_MONTHLY_MAX, d.month), subs: n(env.NL_MAX_SUBSCRIBERS, d.subs) };
+  }
   const parisNow = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
   const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   // Semaine couverte : les 7 jours précédant le lundi d'envoi
@@ -217,23 +228,54 @@ export function makeNewsletter(H) {
       '\n' + it.resume + '\nÀ retenir : ' + it.a_retenir + '\n' + it.url + '\n').join('\n') + (unsub ? '\nSe désinscrire : ' + unsub : '');
   }
 
-  /* ---------- 4. Envoi (Resend) ---------- */
-  async function resend(env, path, body) {
-    const r = await fetch('https://api.resend.com' + path, { method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  /* ---------- 4. Envoi (Resend ou Brevo), compté pour ne jamais dépasser le gratuit ---------- */
+  const QUOTA = 'nl:quota';
+  async function usage(env) {
+    const now = parisNow(), day = ymd(now), month = day.slice(0, 7);
+    const q = (await env.KV.get(QUOTA, 'json')) || {};
+    return { day, month, today: q.day === day ? q.today || 0 : 0, thisMonth: q.month === month ? q.thisMonth || 0 : 0 };
+  }
+  // Réserve n envois dans le quota du jour et du mois ; refuse au-delà.
+  async function reserve(env, n) {
+    const u = await usage(env), L = limits(env);
+    if (u.today + n > L.day) throw Object.assign(new Error('limite d’envois gratuite du jour atteinte (' + L.day + ' par jour), réessayez demain'), { status: 429 });
+    if (u.thisMonth + n > L.month) throw Object.assign(new Error('limite d’envois gratuite du mois atteinte (' + L.month + ' par mois)'), { status: 429 });
+    await env.KV.put(QUOTA, JSON.stringify({ day: u.day, month: u.month, today: u.today + n, thisMonth: u.thisMonth + n }), { expirationTtl: 40 * 86400 });
+  }
+  async function api(url, headers, body) {
+    const r = await fetch(url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify(body) });
     const t = await r.text();
-    if (!r.ok) throw Object.assign(new Error('Resend : erreur ' + r.status + ' ' + t.slice(0, 200)), { status: r.status === 429 ? 429 : 502 });
+    if (!r.ok) throw Object.assign(new Error((url.includes('brevo') ? 'Brevo' : 'Resend') + ' : erreur ' + r.status + ' ' + t.slice(0, 200)), { status: r.status === 429 ? 429 : 502 });
     return t ? JSON.parse(t) : {};
+  }
+  const parseFrom = f => { const m = String(f).match(/^\s*(.*?)\s*<([^>]+)>\s*$/); return m ? { name: m[1].replace(/^"|"$/g, '') || 'DOSE', email: m[2] } : { name: 'DOSE', email: String(f).trim() }; };
+  // msgs : [{ to, subject, html, text, headers }] ; une seule requête par lot de 100 (limite de sous-requêtes du Worker gratuit).
+  async function sendMail(env, msgs) {
+    if (!msgs.length) return;
+    await reserve(env, msgs.length);
+    if (provider(env) === 'brevo') {
+      for (let i = 0; i < msgs.length; i += 100) {
+        const part = msgs.slice(i, i + 100), first = part[0];
+        await api('https://api.brevo.com/v3/smtp/email', { 'api-key': env.BREVO_API_KEY, 'accept': 'application/json' }, {
+          sender: parseFrom(env.NEWSLETTER_FROM), subject: first.subject, htmlContent: first.html, textContent: first.text, headers: first.headers,
+          messageVersions: part.map(m => ({ to: [{ email: m.to }], subject: m.subject, htmlContent: m.html, textContent: m.text, headers: m.headers })) });
+      }
+      return;
+    }
+    const auth = { 'Authorization': 'Bearer ' + env.RESEND_API_KEY };
+    const one = m => ({ from: env.NEWSLETTER_FROM, to: [m.to], subject: m.subject, html: m.html, text: m.text, headers: m.headers });
+    if (msgs.length === 1) return api('https://api.resend.com/emails', auth, one(msgs[0]));
+    for (let i = 0; i < msgs.length; i += 100) await api('https://api.resend.com/emails/batch', auth, msgs.slice(i, i + 100).map(one));
   }
   const subject = issue => 'DOSE · ' + issue.items.length + ' études pour le bloc cette semaine';
   function message(env, origin, issue, sub) {
     const unsub = origin + '/newsletter/unsubscribe?id=' + sub.id + '&t=' + sub.u;
-    return { from: env.NEWSLETTER_FROM, to: [sub.email], subject: subject(issue), html: renderEmail(env, issue, { unsub }), text: renderText(issue, unsub),
+    return { to: sub.email, subject: subject(issue), html: renderEmail(env, issue, { unsub }), text: renderText(issue, unsub),
       headers: { 'List-Unsubscribe': '<' + unsub + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } };
   }
-  // Envoi à tous les inscrits, par lots de 100 ; reprend là où il s'est arrêté si la limite du jour est atteinte.
+  // Envoi à tous les inscrits dans la limite gratuite du jour ; le reste part le lendemain (tâche du matin).
   async function sendAll(env, origin) {
-    if (!ready(env)) return { skipped: 'newsletter non configurée (RESEND_API_KEY, NEWSLETTER_FROM)' };
+    if (!ready(env)) return { skipped: 'newsletter non configurée (RESEND_API_KEY ou BREVO_API_KEY, et NEWSLETTER_FROM)' };
     const issue = await buildIssue(env, false);
     if (!issue.items.length) return { skipped: 'aucune étude retenue cette semaine' };
     const state = (await env.KV.get('nl:sent:' + issue.week, 'json')) || { done: [] };
@@ -245,15 +287,20 @@ export function makeNewsletter(H) {
       for (const k of pageL.keys) { const id = k.name.slice(7); if (!done.has(id)) { const s = await env.KV.get(k.name, 'json'); if (s) subs.push(Object.assign({ id }, s)); } }
       cursor = pageL.list_complete ? null : pageL.cursor;
     } while (cursor);
-    let sent = 0, error = null;
-    for (let i = 0; i < subs.length; i += 100) {
-      const part = subs.slice(i, i + 100);
-      try { await resend(env, '/emails/batch', part.map(s => message(env, origin, issue, s))); }
+    const u = await usage(env), L = limits(env);
+    const budget = Math.max(0, Math.min(L.day - u.today, L.month - u.thisMonth));
+    let sent = 0, error = budget < subs.length ? 'limite gratuite : ' + budget + ' envoi(s) possible(s) aujourd’hui' : null;
+    const todo = subs.slice(0, budget);
+    for (let i = 0; i < todo.length; i += 100) {
+      const part = todo.slice(i, i + 100);
+      try { await sendMail(env, part.map(s => message(env, origin, issue, s))); }
       catch (e) { error = e.message; break; }
       part.forEach(s => done.add(s.id)); sent += part.length;
       await env.KV.put('nl:sent:' + issue.week, JSON.stringify({ done: [...done], at: Date.now() }), { expirationTtl: 14 * 86400 });
     }
-    return { sent, remaining: subs.length - sent, items: issue.items.length, error };
+    const remaining = subs.length - sent;
+    if (remaining > 0) await env.KV.put('nl:pending', issue.week, { expirationTtl: 6 * 86400 }); else await env.KV.delete('nl:pending');
+    return { sent, remaining, items: issue.items.length, error };
   }
 
   /* ---------- 5. Inscription / désinscription ---------- */
@@ -272,20 +319,22 @@ h1{font-size:22px;margin:0 0 10px}p{color:#B9CDCB}button,a.b{font:inherit;font-w
     if (email.length > 200 || !EMAIL_RE.test(email)) throw Object.assign(new Error('adresse e-mail invalide'), { status: 400 });
     const id = await sha('nl|' + email);
     if (await env.KV.get('nl:sub:' + id)) return { ok: true, pending: false };       // déjà inscrit : même réponse, rien n'est révélé
+    // Nombre d'inscrits plafonné pour que chaque envoi du lundi tienne dans l'offre gratuite
+    if (await count(env) >= limits(env).subs) throw Object.assign(new Error('la liste est complète (' + limits(env).subs + ' inscrits au maximum pour rester gratuite)'), { status: 409 });
     // Une seule demande de confirmation par adresse et par heure (évite d'inonder une boîte)
     if (await env.KV.get('nl:ask:' + id)) return { ok: true, pending: true };
     const t = randTok();
     await env.KV.put('nl:pend:' + t, JSON.stringify({ email, at: Date.now() }), { expirationTtl: 2 * 86400 });
     await env.KV.put('nl:ask:' + id, '1', { expirationTtl: 3600 });
     const link = origin + '/newsletter/confirm?t=' + t;
-    await resend(env, '/emails', { from: env.NEWSLETTER_FROM, to: [email], subject: 'Confirmez votre inscription à la newsletter DOSE',
+    await sendMail(env, [{ to: email, subject: 'Confirmez votre inscription à la newsletter DOSE',
       html: `<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#13262B">
 <img src="${APP(env)}logo-dose.jpg" width="520" alt="DOSE" style="width:100%;border-radius:14px;display:block">
 <h2 style="margin:20px 0 8px">Une dernière étape</h2>
 <p>Pour recevoir chaque lundi à 9 h la sélection DOSE des études d’anesthésie utiles au bloc, confirmez votre adresse :</p>
 <p style="margin:22px 0"><a href="${link}" style="background:#0E5A5A;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:600">Confirmer mon inscription</a></p>
 <p style="font-size:13px;color:#5B6F73">Si vous n’êtes pas à l’origine de cette demande, ignorez ce message : aucune inscription ne sera faite.</p></div>`,
-      text: 'Confirmez votre inscription à la newsletter DOSE : ' + link });
+      text: 'Confirmez votre inscription à la newsletter DOSE : ' + link }]);
     return { ok: true, pending: true };
   }
   async function confirm(env, req, url) {
@@ -296,6 +345,8 @@ h1{font-size:22px;margin:0 0 10px}p{color:#B9CDCB}button,a.b{font:inherit;font-w
     if (req.method !== 'POST') return html('Confirmer l’inscription', `<h1>Newsletter DOSE</h1><p>Recevoir chaque lundi à 9 h la sélection des études d’anesthésie à l’adresse <b>${escHtml(pend.email)}</b> ?</p>
 <form method="post"><button>Confirmer mon inscription</button></form>`);
     const id = await sha('nl|' + pend.email);
+    if (!(await env.KV.get('nl:sub:' + id)) && await count(env) >= limits(env).subs)
+      return html('Liste complète', '<h1>Liste complète</h1><p>La newsletter DOSE est limitée à ' + limits(env).subs + ' inscrits pour rester gratuite. Réessayez plus tard.</p>');
     await env.KV.put('nl:sub:' + id, JSON.stringify({ email: pend.email, u: randTok(), at: Date.now() }));
     await env.KV.delete('nl:pend:' + t);
     return html('Inscription confirmée', `<h1>C’est fait ✓</h1><p>Vous recevrez la sélection DOSE chaque lundi à 9 h. Un lien de désinscription figure dans chaque envoi.</p><p><a class="b" href="${APP(env)}">Ouvrir DOSE</a></p>`);
@@ -319,11 +370,19 @@ h1{font-size:22px;margin:0 0 10px}p{color:#B9CDCB}button,a.b{font:inherit;font-w
   async function cron(env, origin, kind) {
     if (!env.KV) return;
     const now = parisNow();
+    if (kind === 'build') {
+      if (now.getDay() === 1) { await buildIssue(env, false).catch(() => {}); return; }   // préparation tôt le lundi
+      if (await env.KV.get('nl:pending')) return sendAll(env, origin);                    // suite d'un envoi limité
+      return;
+    }
     if (now.getDay() !== 1) return;
-    if (kind === 'build') { await buildIssue(env, false).catch(() => {}); return; }   // préparation tôt le matin
     if (now.getHours() !== 9) return;                                                   // heure d'été / d'hiver
     return sendAll(env, origin);
   }
 
-  return { ready, buildIssue, renderEmail, sendAll, subscribe, confirm, unsubscribe, count, cron, resend, message, THEMES };
+  async function quota(env) {
+    const u = await usage(env), L = limits(env);
+    return { service: provider(env) || 'aucun', inscrits: await count(env), inscritsMax: L.subs, envoisAujourdhui: u.today, maxJour: L.day, envoisCeMois: u.thisMonth, maxMois: L.month };
+  }
+  return { ready, buildIssue, renderEmail, sendAll, sendMail, subscribe, confirm, unsubscribe, count, quota, cron, message, THEMES };
 }
