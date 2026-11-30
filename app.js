@@ -1504,16 +1504,16 @@ swConfig();
 /* ---------- Statistiques de fréquentation anonymes ----------
    Envoyées au serveur DOSE uniquement (aucun service tiers) : identifiant aléatoire d'appareil (renouvelé après 13 mois),
    durée de la visite (temps où l'app est à l'écran), fonctions utilisées (compteurs), type d'écran.
-   L'adresse IP est tronquée et la ville déduite par le serveur. Refus possible dans les réglages. */
+   L'adresse IP est tronquée et la ville déduite par le serveur. Mention dans l'avertissement de l'app. */
 const ST = (() => {
   const rid = () => { const b = crypto.getRandomValues(new Uint8Array(12)); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   let dev = store.get('veille:did', null);
   if (!dev || !dev.id || Date.now() - (dev.at || 0) > 395 * 864e5) { dev = { id: rid(), at: Date.now() }; store.set('veille:did', dev); }
   return { sid: rid(), did: dev.id, acts: {}, active: 0, since: document.visibilityState === 'visible' ? Date.now() : 0, last: 0 };
 })();
-function track(k) { if (cfg.noStats) return; ST.acts[k] = (ST.acts[k] || 0) + 1; }
+function track(k) { ST.acts[k] = (ST.acts[k] || 0) + 1; }
 function statSend(force) {
-  if (cfg.noStats || !hasServer()) return;
+  if (!hasServer()) return;
   const now = Date.now();
   if (!force && now - ST.last < 60000) return;
   ST.last = now;
@@ -1542,5 +1542,3 @@ document.addEventListener('click', e => {
   if (e.target.closest('#briefToggle')) track('brief');
 }, true);
 $('#q').addEventListener('change', () => track('search'));
-$('#statsOpt').checked = !cfg.noStats;
-$('#statsOpt').addEventListener('change', e => { cfg.noStats = !e.target.checked; saveCfg(); });

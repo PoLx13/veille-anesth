@@ -112,7 +112,7 @@ svg text{font:11px -apple-system,Segoe UI,Arial,sans-serif;fill:#5B6F73}
 <label for="pw2">Confirmez le nouveau code</label><input id="pw2" type="password" autocomplete="new-password" minlength="16">
 <p><button class="btn primary" id="pwBtn">Changer le code</button></p>
 <p class="hint">L’ancien code cessera de fonctionner. Remplacez-le aussi dans l’app (réglages → Administration). Code oublié : supprimez la clé « admin:pw » du KV dans Cloudflare.</p></div>
-<div class="card"><h3>Statistiques et vie privée</h3><p class="hint">Les visites sont comptées de façon anonyme : identifiant aléatoire d’appareil, adresse IP tronquée (dernier groupe masqué), ville déduite par Cloudflare, durée et fonctions utilisées. Les utilisateurs peuvent refuser dans les réglages de l’app. Les visites de plus de 13 mois sont effacées automatiquement.</p>
+<div class="card"><h3>Statistiques et vie privée</h3><p class="hint">Les visites sont comptées de façon anonyme : identifiant aléatoire d’appareil, adresse IP tronquée (dernier groupe masqué), ville déduite par Cloudflare, durée et fonctions utilisées. Les utilisateurs en sont informés dans l’avertissement de l’app. Les visites de plus de 13 mois sont effacées automatiquement.</p>
 <button class="btn danger" id="purgeBtn">Effacer toutes les statistiques</button></div></div>
 </section>
 </main>

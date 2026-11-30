@@ -7,7 +7,7 @@
    - adresse IP tronquée (IPv4 : dernier octet masqué ; IPv6 : 3 premiers groupes) ;
    - localisation approximative fournie par Cloudflare (ville, région, pays) ;
    - conservation 13 mois, puis effacement automatique ;
-   - refus possible dans les réglages de l'app (aucun envoi).
+   - information des utilisateurs dans l'avertissement de l'app.
    ===================================================================== */
 const RETENTION_DAYS = 395;
 const SCHEMA = [

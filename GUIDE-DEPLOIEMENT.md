@@ -141,7 +141,7 @@ Elle est facultative, mais utile si vous actualisez souvent. Créez-la sur ncbi.
 Page `/setup` → onglet **Statistiques** : visiteurs (appareils distincts), visites, durée moyenne et totale, part d'utilisation en app installée, visites par jour, fonctions utilisées, villes, appareils, liste des visiteurs et des dernières visites (ville, IP tronquée, appareil, durée, activité).
 
 - Stockage : base **D1 `dose-stats`** (liaison `DB`, hébergée dans l'Union européenne), gratuite jusqu'à 100 000 écritures par jour.
-- Conçu pour l'exemption de consentement de la CNIL (mesure d'audience) : identifiant aléatoire d'appareil renouvelé tous les 13 mois, IP tronquée (dernier octet masqué), ville déduite par Cloudflare, aucun contenu saisi (ni recherche, ni question), aucun service tiers, effacement automatique après 13 mois, refus possible dans les réglages de l'app (« Statistiques anonymes »), information dans les conditions d'utilisation.
+- Conçu pour l'exemption de consentement de la CNIL (mesure d'audience) : identifiant aléatoire d'appareil renouvelé tous les 13 mois, IP tronquée (dernier octet masqué), ville déduite par Cloudflare, aucun contenu saisi (ni recherche, ni question), aucun service tiers, effacement automatique après 13 mois, information dans l'avertissement de l'app.
 - Bouton **Effacer toutes les statistiques** dans l'onglet Sécurité.
 
 ## Sécurité
