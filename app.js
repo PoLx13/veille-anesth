@@ -168,7 +168,7 @@ const SEL_CAP = { 1: 10, 7: 20, 14: 25, 30: 30, 182: 30, 365: 30 };
 const SEL_MUL = { sel: 1, large: 2 };
 const capOf = days => Math.round((SEL_CAP[days] || 30) * (SEL_MUL[cfg.selMode] || 1));
 const SEL_BAD_TYPE = /Case Reports|Letter|Editorial|Comment|News|Erratum|Retraction|Biography|Historical Article|Interview|Portrait|Video-Audio|Clinical Trial Protocol/i;
-const SEL_BAD_TITLE = /\bcase report\b|\ba case of\b|\bcase series\b|study protocol|trial protocol|protocol for an?\b|: a protocol|protocol of an?\b|bibliometric|scientometric|citation analysis|mendelian randomi[sz]ation|bioinformatic|transcriptom|in vitro|cell line|\brats?\b|\bmice\b|murine|porcine|veterinar|\bdogs?\b|\bcats?\b|\bhorses?\b|education|curriculum|teaching|simulation[- ]based training|residents?\b|residency|trainees|survey|questionnaire|burnout|well-?being|gender|workforce|staffing|environmental|carbon|sustainab|greenhouse|cost-effectiveness|national trends|temporal trends|\btrends in\b|reply to|response to|comment on|correction to|erratum|large language model|chatgpt|machine learning model to predict|artificial intelligence|editorial|commentary|insurance|reimbursement|health policy|prescribing patterns|program evaluation|quality improvement|tattoo|global health|low- and middle-income|sub-saharan|service delivery/i;
+const SEL_BAD_TITLE = /\bcase report\b|\ba case of\b|\bcase series\b|study protocol|trial protocol|protocol for an?\b|: a protocol|protocol of an?\b|bibliometric|scientometric|citation analysis|mendelian randomi[sz]ation|bioinformatic|transcriptom|in vitro|cell line|\brats?\b|\bmice\b|murine|porcine|veterinar|\bdogs?\b|\bcats?\b|\bhorses?\b|education|curriculum|teaching|simulation[- ]based training|residents?\b|residency|trainees|survey|questionnaire|burnout|well-?being|gender|workforce|staffing|environmental|carbon|sustainab|greenhouse|cost-effectiveness|national trends|temporal trends|\btrends in\b|reply to|response to|comment on|correction to|erratum|large language model|chatgpt|machine learning model to predict|artificial intelligence|editorial|commentary|insurance|reimbursement|health policy|prescribing patterns|program evaluation|quality improvement|tattoo|lessons (from|learned)|earthquake|disaster|global health|low- and middle-income|sub-saharan|service delivery/i;
 // Signal « anesthésie au bloc » : sans lui, l'article n'est pas retenu dans la sélection.
 const SEL_OR = /an(a)?esthe|surg|operat|perioperat|postoperat|intraoperat|preoperat|intubat|extubat|airway|laryngoscop|nerve block|plane block|neuraxial|spinal|epidural|sedation|pacu|recovery|emergence|propofol|sevoflurane|desflurane|remimazolam|dexmedetomidine|ketamine|rocuronium|sugammadex|neostigmine|opioid|analges/i;
 // Hors du bloc : réanimation pure, douleur chronique.
@@ -189,8 +189,9 @@ function selScore(it) {
     const core = it._topics.filter(k => CORE_TOPICS.includes(k)).length;
     s = lv + (MAJOR.test(it.journal) ? 15 : 0) + Math.min(core, 3) * 7 + it._kw.length * 25 +
       (it._lv && it._lv.c === '3' && it._n >= 1000 ? 10 : 0) + (it._n >= 200 ? 4 : 0) + (isFr(it) ? 5 : 0) +
-      (it.abs.length ? 0 : -25) + (SEL_ICU.test(hay) ? -10 : 0);
-    if (s < 20) s = null;       // trop faible pour une lettre de veille
+      (it.abs.length ? 0 : -25) + (SEL_ICU.test(hay) ? -10 : 0) +
+      (it._lv ? 0 : it._kind.review ? -4 : -12);   // ni essai, ni méta-analyse, ni étude de cohorte : moins prioritaire
+    if (s < 25) s = null;       // trop faible pour une lettre de veille : mieux vaut moins d'articles
   }
   it._sel = s; it._selV = it._pv;
   return s;

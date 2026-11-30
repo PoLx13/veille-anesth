@@ -3,7 +3,7 @@
    Les données (PubMed, Crossref, Europe PMC) ne passent pas par ici :
    elles sont gardées par la page elle-même (localStorage).
    Changer VERSION à chaque mise à jour du code pour forcer le rafraîchissement. */
-const VERSION = 'veille-v25';
+const VERSION = 'veille-v26';
 const SHELL = ['./', 'index.html', 'prefs.js', 'app.js', 'manifest.json', 'dose-180.png', 'dose-192.png', 'dose-512.png', 'brief.jpg', 'logo-dose.jpg', 'logo-dose-m.jpg'];
 
 self.addEventListener('install', e => {
