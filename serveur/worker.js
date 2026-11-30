@@ -435,8 +435,8 @@ const NL = () => nlInst || (nlInst = makeNewsletter({ euPost, eu, strip, llm, ai
 /* ---------- Page d'aide /setup ----------
    La page est publique mais ne contient aucun secret : le code d'accès se saisit dans un champ,
    et chaque action est envoyée avec l'en-tête X-App-Token (jamais dans l'adresse). */
-function statusOf(env) {
-  return { kv: !!env.KV, token: !!env.APP_TOKEN, tokenWeak: !!env.APP_TOKEN && String(env.APP_TOKEN).length < 16,
+function statusOf(env, pwSet) {
+  return { kv: !!env.KV, token: !!env.APP_TOKEN || pwSet, pwChanged: pwSet, tokenWeak: !pwSet && !!env.APP_TOKEN && String(env.APP_TOKEN).length < 16,
     legifrance: !!(env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET), rss: true,
     ai: aiReady(env), push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), newsletter: !!((env.RESEND_API_KEY || env.BREVO_API_KEY) && env.NEWSLETTER_FROM) };
 }
@@ -445,6 +445,8 @@ const SETUP_HTML = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta n
 <style>body{font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#13262B}
 input{font:inherit;padding:10px 12px;border:1px solid #c9d6d4;border-radius:10px;width:100%;box-sizing:border-box}
 button{font:inherit;padding:9px 14px;border-radius:10px;border:1px solid #c9d6d4;background:#fff;cursor:pointer;margin:4px 6px 4px 0}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:14px}td,th{text-align:left;padding:7px 8px;border-bottom:1px solid #dfe8e6}th{color:#5B6F73;font-weight:600}
+td button{margin:0;padding:4px 10px;font-size:13px}
 pre{white-space:pre-wrap;word-break:break-all;background:#EEF3F2;padding:12px;border-radius:10px}ul{list-style:none;padding:0}
 .hidden{display:none}</style>
 <h1>Serveur DOSE · Veille d’Anesthésie</h1>
@@ -463,9 +465,18 @@ pre{white-space:pre-wrap;word-break:break-all;background:#EEF3F2;padding:12px;bo
 <p>Envoyer un test à :</p><input id="to" type="email" placeholder="votre adresse e-mail" autocomplete="email">
 <p><button data-a="/setup/newsletter/test">Envoyer le test</button>
 <button data-a="/setup/newsletter/send" data-confirm="Envoyer la newsletter de la semaine à tous les inscrits maintenant ?">Envoyer à tous les inscrits maintenant</button></p>
+<h3>Inscrits</h3>
+<button id="subsBtn">Voir les adresses inscrites</button>
+<div id="subs"></div>
+<h2>Code d’administration</h2>
+<p>Nouveau code (16 caractères au moins, une phrase de plusieurs mots est idéale) :</p>
+<input id="pw1" type="password" autocomplete="new-password" minlength="16">
+<p>Confirmez le nouveau code :</p><input id="pw2" type="password" autocomplete="new-password" minlength="16">
+<p><button id="pwBtn">Changer le code</button></p>
 <h2>Résultat</h2><pre id="out">—</pre></div>
 <script src="/setup.js"></script></html>`;
 const SETUP_JS = `"use strict";
+function el(tag, text) { const e = document.createElement(tag); if (text != null) e.textContent = text; return e; }
 let tok = '';
 const $ = s => document.querySelector(s);
 async function call(path, body) {
@@ -485,9 +496,43 @@ $('#f').addEventListener('submit', async e => {
      [s.push, 'Notifications', 'ajoutez les secrets VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY (bouton « Générer des clés »)'],
      [s.legifrance, 'Journal officiel', 'secrets PISTE_CLIENT_ID et PISTE_CLIENT_SECRET'],
      [s.newsletter, 'Newsletter du lundi' + (s.newsletter ? ' (' + s.subscribers + ' inscrit' + (s.subscribers > 1 ? 's' : '') + ')' : ''), 'secrets RESEND_API_KEY (ou BREVO_API_KEY) et NEWSLETTER_FROM (voir le guide)'],
-     [!s.tokenWeak, 'Code d’accès robuste', 'moins de 16 caractères : choisissez un code plus long']].forEach(x => ul.appendChild(row(...x)));
+     [!s.tokenWeak, 'Code d’administration robuste' + (s.pwChanged ? ' (changé depuis cette page)' : ''), 'moins de 16 caractères : changez-le ci-dessous']].forEach(x => ul.appendChild(row(...x)));
     $('#f').classList.add('hidden'); $('#panel').classList.remove('hidden');
   } catch (err) { alert('Connexion refusée : ' + err.message); }
+});
+async function showSubs() {
+  const box = $('#subs'); box.textContent = 'Chargement…';
+  try {
+    const d = await call('/setup/newsletter/subscribers');
+    box.textContent = '';
+    box.appendChild(el('p', d.inscrits.length + ' inscrit' + (d.inscrits.length > 1 ? 's' : '') + ' confirmé' + (d.inscrits.length > 1 ? 's' : '') +
+      ' sur ' + d.max + ' au maximum' + (d.enAttente ? ' · ' + d.enAttente + ' en attente de confirmation' : '') + '.'));
+    if (!d.inscrits.length) return;
+    const t = el('table'), h = el('tr');
+    ['Adresse', 'Inscrit le', ''].forEach(x => h.appendChild(el('th', x))); t.appendChild(h);
+    d.inscrits.forEach(sub => {
+      const tr = el('tr'); tr.appendChild(el('td', sub.email)); tr.appendChild(el('td', sub.date));
+      const td = el('td'), b = el('button', 'Retirer');
+      b.addEventListener('click', async () => {
+        if (!confirm('Retirer ' + sub.email + ' de la newsletter ?')) return;
+        try { await call('/setup/newsletter/remove', { id: sub.id }); showSubs(); } catch (err) { alert(err.message); }
+      });
+      td.appendChild(b); tr.appendChild(td); t.appendChild(tr);
+    });
+    box.appendChild(t);
+  } catch (err) { box.textContent = 'Erreur : ' + err.message; }
+}
+$('#subsBtn').addEventListener('click', showSubs);
+$('#pwBtn').addEventListener('click', async () => {
+  const a = $('#pw1').value, b = $('#pw2').value;
+  if (a !== b) { $('#out').textContent = 'Les deux codes ne sont pas identiques.'; return; }
+  if (a.length < 16) { $('#out').textContent = 'Le nouveau code doit faire au moins 16 caractères.'; return; }
+  if (!confirm('Changer le code d’administration ? L’ancien ne fonctionnera plus.')) return;
+  try {
+    const d = await call('/setup/password', { password: a });
+    tok = a; $('#pw1').value = $('#pw2').value = '';
+    $('#out').textContent = d.message;
+  } catch (err) { $('#out').textContent = 'Erreur : ' + err.message; }
 });
 document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', async () => {
   if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
@@ -611,7 +656,28 @@ async function allowed(req, env, p) {
   if (!rl) return true;
   try { return (await rl.limit({ key: ip })).success; } catch (e) { return true; }
 }
-const authed = (req, env) => !!env.APP_TOKEN && sameSecret(req.headers.get('X-App-Token'), env.APP_TOKEN);
+/* Code d'administration :
+   - par défaut, le secret APP_TOKEN de Cloudflare ;
+   - s'il a été changé depuis la page /setup, son empreinte (PBKDF2-SHA-256, sel aléatoire) est rangée dans le KV
+     sous « admin:pw » et APP_TOKEN n'est plus accepté.
+   Code oublié : supprimer la clé « admin:pw » du KV (tableau de bord Cloudflare → KV → veille-kv) ; APP_TOKEN redevient valable. */
+const PW_ITER = 20000;
+async function pwHash(pw, salt, iter) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(String(pw)), 'PBKDF2', false, ['deriveBits']);
+  return b64u(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64uDec(salt), iterations: iter }, key, 256));
+}
+async function adminPw(env) { return env.KV ? await env.KV.get('admin:pw', 'json') : null; }
+async function authed(req, env) {
+  const given = req.headers.get('X-App-Token');
+  if (!given || given.length > 200) return false;
+  const stored = await adminPw(env);
+  if (stored) return sameSecret(await pwHash(given, stored.salt, stored.iter), stored.hash);
+  return !!env.APP_TOKEN && sameSecret(given, env.APP_TOKEN);
+}
+async function setAdminPw(env, pw) {
+  const salt = b64u(crypto.getRandomValues(new Uint8Array(16)));
+  await env.KV.put('admin:pw', JSON.stringify({ salt, iter: PW_ITER, hash: await pwHash(pw, salt, PW_ITER), at: Date.now() }));
+}
 async function readJSON(req, max) {
   const raw = await req.text();
   if (raw.length > (max || 64000)) throw Object.assign(new Error('données trop volumineuses'), { status: 413 });
@@ -642,7 +708,9 @@ async function route(req, env, url) {
     return page(NL().renderEmail(env, issue, { unsub: '#' }), 'text/html; charset=utf-8',
       "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
   }
-  const admin = authed(req, env);
+  const admin = await authed(req, env);
+  // Tentatives d'accès admin refusées : limitées par appareil (protection contre les essais en série)
+  if (!admin && req.headers.get('X-App-Token') && !(await allowed(req, env, '/resume'))) return json({ error: 'trop de tentatives, réessayez dans une minute' }, 429);
   if (p === '/newsletter/subscribe' && m === 'POST') {
     if (!admin && !fromApp(req, env)) return json({ error: 'accès réservé à l’app DOSE' }, 403);
     if (!(await allowed(req, env, '/resume'))) return json({ error: 'trop de demandes, réessayez dans une minute' }, 429);
@@ -670,7 +738,16 @@ async function route(req, env, url) {
     if (!(await allowed(req, env, p))) return json({ error: 'trop de demandes, réessayez dans une minute' }, 429);
   }
 
-  if (p === '/status') return json(Object.assign(statusOf(env), { subscribers: env.KV ? await NL().count(env) : 0 }));
+  if (p === '/status') return json(Object.assign(statusOf(env, !!(await adminPw(env))), { subscribers: env.KV ? await NL().count(env) : 0 }));
+  if (p === '/setup/password' && m === 'POST') {
+    if (!env.KV) return json({ error: 'stockage KV non configuré' }, 501);
+    const b = await readJSON(req, 2000), pw = String(b.password || '');
+    if (pw.length < 16 || pw.length > 128) return json({ error: 'le nouveau code doit faire entre 16 et 128 caractères' }, 400);
+    if (/^(.)\1+$/.test(pw) || pw.trim() !== pw) return json({ error: 'code trop simple ou avec des espaces au début ou à la fin' }, 400);
+    if (sameSecret(pw, req.headers.get('X-App-Token'))) return json({ error: 'le nouveau code est identique à l’actuel' }, 400);
+    await setAdminPw(env, pw);
+    return json({ ok: true, message: 'Code d’administration changé. L’ancien code ne fonctionne plus. Pensez à le remplacer aussi dans l’app (réglages → Administration).' });
+  }
   if (p.startsWith('/setup/newsletter/')) {
     if (!env.KV) return json({ error: 'stockage KV non configuré' }, 501);
     const a = p.slice(18);
@@ -690,6 +767,8 @@ async function route(req, env, url) {
     }
     if (a === 'send') return json(Object.assign(await NL().sendAll(env, WORKER_URL(env)), { quota: await NL().quota(env) }));
     if (a === 'quota') return json(await NL().quota(env));
+    if (a === 'subscribers') return json(await NL().listSubscribers(env));
+    if (a === 'remove') { const b = await readJSON(req, 1000); return json(await NL().removeSubscriber(env, b.id)); }
   }
   if (p === '/setup/vapid') return json(await newVapidKeys());
   if (p === '/setup/digest') return json(await buildDigest(env));

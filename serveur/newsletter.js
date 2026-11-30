@@ -424,9 +424,32 @@ h1{font-size:22px;margin:0 0 10px}p{color:#B9CDCB}button,a.b{font:inherit;font-w
     return sendAll(env, origin);
   }
 
+  // Administration : liste des inscrits (adresse, date) et retrait manuel
+  async function listSubscribers(env) {
+    const out = [];
+    let cursor;
+    do {
+      const l = await env.KV.list({ prefix: 'nl:sub:', cursor });
+      for (const k of l.keys) {
+        const sub = await env.KV.get(k.name, 'json');
+        if (sub) out.push({ id: k.name.slice(7), email: sub.email, date: new Date(sub.at || 0).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) , at: sub.at || 0 });
+      }
+      cursor = l.list_complete ? null : l.cursor;
+    } while (cursor);
+    let pending = 0; cursor = null;
+    do { const l = await env.KV.list({ prefix: 'nl:pend:', cursor }); pending += l.keys.length; cursor = l.list_complete ? null : l.cursor; } while (cursor);
+    out.sort((a, b) => a.at - b.at);
+    return { inscrits: out.map(({ id, email, date }) => ({ id, email, date })), max: limits(env).subs, enAttente: pending };
+  }
+  async function removeSubscriber(env, id) {
+    id = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+    if (!id || !(await env.KV.get('nl:sub:' + id))) throw Object.assign(new Error('inscrit introuvable'), { status: 404 });
+    await env.KV.delete('nl:sub:' + id);
+    return { ok: true };
+  }
   async function quota(env) {
     const u = await usage(env), L = limits(env);
     return { service: provider(env) || 'aucun', inscrits: await count(env), inscritsMax: L.subs, envoisAujourdhui: u.today, maxJour: L.day, envoisCeMois: u.thisMonth, maxMois: L.month };
   }
-  return { ready, buildIssue, renderEmail, sendAll, sendMail, subscribe, confirm, unsubscribe, count, quota, cron, message, THEMES };
+  return { ready, buildIssue, renderEmail, sendAll, sendMail, subscribe, confirm, unsubscribe, count, quota, listSubscribers, removeSubscriber, cron, message, THEMES };
 }
