@@ -20,6 +20,8 @@
    ===================================================================== */
 
 import { makeNewsletter } from './newsletter.js';
+import { ADMIN_HTML, ADMIN_JS } from './admin-page.js';
+import * as Stats from './stats.js';
 
 /* Requête PubMed centrée sur l'anesthésie :
    sujet principal (MeSH « Majr ») OU mot du titre OU revue d'anesthésie,
@@ -438,113 +440,8 @@ const NL = () => nlInst || (nlInst = makeNewsletter({ euPost, eu, strip, llm, ai
 function statusOf(env, pwSet) {
   return { kv: !!env.KV, token: !!env.APP_TOKEN || pwSet, pwChanged: pwSet, tokenWeak: !pwSet && !!env.APP_TOKEN && String(env.APP_TOKEN).length < 16,
     legifrance: !!(env.PISTE_CLIENT_ID && env.PISTE_CLIENT_SECRET), rss: true,
-    ai: aiReady(env), push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), newsletter: !!((env.RESEND_API_KEY || env.BREVO_API_KEY) && env.NEWSLETTER_FROM) };
+    ai: aiReady(env), stats: !!env.DB, push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), newsletter: !!((env.RESEND_API_KEY || env.BREVO_API_KEY) && env.NEWSLETTER_FROM) };
 }
-const SETUP_HTML = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Serveur DOSE</title>
-<style>body{font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#13262B}
-input{font:inherit;padding:10px 12px;border:1px solid #c9d6d4;border-radius:10px;width:100%;box-sizing:border-box}
-button{font:inherit;padding:9px 14px;border-radius:10px;border:1px solid #c9d6d4;background:#fff;cursor:pointer;margin:4px 6px 4px 0}
-table{border-collapse:collapse;width:100%;margin:8px 0;font-size:14px}td,th{text-align:left;padding:7px 8px;border-bottom:1px solid #dfe8e6}th{color:#5B6F73;font-weight:600}
-td button{margin:0;padding:4px 10px;font-size:13px}
-pre{white-space:pre-wrap;word-break:break-all;background:#EEF3F2;padding:12px;border-radius:10px}ul{list-style:none;padding:0}
-.hidden{display:none}</style>
-<h1>Serveur DOSE · Veille d’Anesthésie</h1>
-<form id="f"><p>Code d’accès (APP_TOKEN) :</p><input id="t" type="password" autocomplete="current-password" required><p><button>Se connecter</button></p></form>
-<div id="panel" class="hidden"><h2>État</h2><ul id="st"></ul>
-<h2>Actions</h2>
-<button data-a="/setup/vapid">Générer des clés de notification</button>
-<button data-a="/setup/push">Envoyer une notification maintenant</button>
-<button data-a="/setup/brief">Régénérer le point du jour</button>
-<button data-a="/setup/reg">Tester la réglementation (30 jours)</button>
-<button data-a="/setup/digest">Calculer le message du jour</button>
-<h2>Newsletter du lundi</h2>
-<button data-a="/setup/newsletter/build">Préparer la sélection de la semaine</button>
-<button data-a="/setup/newsletter/preview">Aperçu</button>
-<button data-a="/setup/newsletter/quota">Quota gratuit utilisé</button>
-<p>Envoyer un test à :</p><input id="to" type="email" placeholder="votre adresse e-mail" autocomplete="email">
-<p><button data-a="/setup/newsletter/test">Envoyer le test</button>
-<button data-a="/setup/newsletter/send" data-confirm="Envoyer la newsletter de la semaine à tous les inscrits maintenant ?">Envoyer à tous les inscrits maintenant</button></p>
-<h3>Inscrits</h3>
-<button id="subsBtn">Voir les adresses inscrites</button>
-<div id="subs"></div>
-<h2>Code d’administration</h2>
-<p>Nouveau code (16 caractères au moins, une phrase de plusieurs mots est idéale) :</p>
-<input id="pw1" type="password" autocomplete="new-password" minlength="16">
-<p>Confirmez le nouveau code :</p><input id="pw2" type="password" autocomplete="new-password" minlength="16">
-<p><button id="pwBtn">Changer le code</button></p>
-<h2>Résultat</h2><pre id="out">—</pre></div>
-<script src="/setup.js"></script></html>`;
-const SETUP_JS = `"use strict";
-function el(tag, text) { const e = document.createElement(tag); if (text != null) e.textContent = text; return e; }
-let tok = '';
-const $ = s => document.querySelector(s);
-async function call(path, body) {
-  const r = await fetch(path, { method: 'POST', headers: Object.assign({ 'X-App-Token': tok }, body ? { 'Content-Type': 'application/json' } : {}),
-    body: body ? JSON.stringify(body) : undefined });
-  const d = await r.json().catch(() => ({ error: 'réponse illisible' }));
-  if (!r.ok) throw new Error(d.error || ('erreur ' + r.status));
-  return d;
-}
-$('#f').addEventListener('submit', async e => {
-  e.preventDefault(); tok = $('#t').value.trim();
-  try {
-    const s = await call('/status');
-    const row = (ok, l, help) => { const li = document.createElement('li'); li.textContent = (ok ? '✅ ' : '⬜ ') + l + (ok ? '' : ' : ' + help); return li; };
-    const ul = $('#st'); ul.textContent = '';
-    [[s.kv, 'Stockage KV', 'liaison KV absente'], [s.ai, 'IA gratuite (point du jour, L’essentiel, traductions)', 'liaison Workers AI « AI » absente'],
-     [s.push, 'Notifications', 'ajoutez les secrets VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY (bouton « Générer des clés »)'],
-     [s.legifrance, 'Journal officiel', 'secrets PISTE_CLIENT_ID et PISTE_CLIENT_SECRET'],
-     [s.newsletter, 'Newsletter du lundi' + (s.newsletter ? ' (' + s.subscribers + ' inscrit' + (s.subscribers > 1 ? 's' : '') + ')' : ''), 'secrets RESEND_API_KEY (ou BREVO_API_KEY) et NEWSLETTER_FROM (voir le guide)'],
-     [!s.tokenWeak, 'Code d’administration robuste' + (s.pwChanged ? ' (changé depuis cette page)' : ''), 'moins de 16 caractères : changez-le ci-dessous']].forEach(x => ul.appendChild(row(...x)));
-    $('#f').classList.add('hidden'); $('#panel').classList.remove('hidden');
-  } catch (err) { alert('Connexion refusée : ' + err.message); }
-});
-async function showSubs() {
-  const box = $('#subs'); box.textContent = 'Chargement…';
-  try {
-    const d = await call('/setup/newsletter/subscribers');
-    box.textContent = '';
-    box.appendChild(el('p', d.inscrits.length + ' inscrit' + (d.inscrits.length > 1 ? 's' : '') + ' confirmé' + (d.inscrits.length > 1 ? 's' : '') +
-      ' sur ' + d.max + ' au maximum' + (d.enAttente ? ' · ' + d.enAttente + ' en attente de confirmation' : '') + '.'));
-    if (!d.inscrits.length) return;
-    const t = el('table'), h = el('tr');
-    ['Adresse', 'Inscrit le', ''].forEach(x => h.appendChild(el('th', x))); t.appendChild(h);
-    d.inscrits.forEach(sub => {
-      const tr = el('tr'); tr.appendChild(el('td', sub.email)); tr.appendChild(el('td', sub.date));
-      const td = el('td'), b = el('button', 'Retirer');
-      b.addEventListener('click', async () => {
-        if (!confirm('Retirer ' + sub.email + ' de la newsletter ?')) return;
-        try { await call('/setup/newsletter/remove', { id: sub.id }); showSubs(); } catch (err) { alert(err.message); }
-      });
-      td.appendChild(b); tr.appendChild(td); t.appendChild(tr);
-    });
-    box.appendChild(t);
-  } catch (err) { box.textContent = 'Erreur : ' + err.message; }
-}
-$('#subsBtn').addEventListener('click', showSubs);
-$('#pwBtn').addEventListener('click', async () => {
-  const a = $('#pw1').value, b = $('#pw2').value;
-  if (a !== b) { $('#out').textContent = 'Les deux codes ne sont pas identiques.'; return; }
-  if (a.length < 16) { $('#out').textContent = 'Le nouveau code doit faire au moins 16 caractères.'; return; }
-  if (!confirm('Changer le code d’administration ? L’ancien ne fonctionnera plus.')) return;
-  try {
-    const d = await call('/setup/password', { password: a });
-    tok = a; $('#pw1').value = $('#pw2').value = '';
-    $('#out').textContent = d.message;
-  } catch (err) { $('#out').textContent = 'Erreur : ' + err.message; }
-});
-document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', async () => {
-  if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
-  $('#out').textContent = 'En cours… (la préparation de la newsletter peut prendre une à deux minutes)';
-  try {
-    const d = await call(b.dataset.a, b.dataset.a === '/setup/newsletter/test' ? { to: $('#to').value.trim() } : null);
-    if (d.preview) { window.open(d.preview, '_blank', 'noopener'); }
-    $('#out').textContent = d.VAPID_PUBLIC_KEY
-      ? 'Copiez ces deux valeurs comme SECRETS du Worker (Settings → Variables and Secrets), puis cliquez Deploy :\\n\\nVAPID_PUBLIC_KEY\\n' + d.VAPID_PUBLIC_KEY + '\\n\\nVAPID_PRIVATE_KEY\\n' + d.VAPID_PRIVATE_KEY + '\\n\\nAttention : chaque clic génère une nouvelle paire.'
-      : JSON.stringify(d, null, 2);
-  } catch (err) { $('#out').textContent = 'Erreur : ' + err.message; }
-}));`;
 const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
 const page = (body, type, csp) => new Response(body, { headers: Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' },
   csp ? { 'Content-Security-Policy': csp } : {}) });
@@ -689,9 +586,15 @@ async function route(req, env, url) {
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method;
   if (p === '/' ) return json({ ok: true, service: 'dose-veille-anesthesie' });
-  if (p === '/setup' && m === 'GET') return page(SETUP_HTML, 'text/html; charset=utf-8',
+  if (p === '/setup' && m === 'GET') return page(ADMIN_HTML, 'text/html; charset=utf-8',
     "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
-  if (p === '/setup.js' && m === 'GET') return page(SETUP_JS, 'text/javascript; charset=utf-8');
+  if (p === '/setup.js' && m === 'GET') return page(ADMIN_JS, 'text/javascript; charset=utf-8');
+  // Statistiques anonymes envoyées par l'app (texte brut : pas de pré-requête CORS, compatible sendBeacon)
+  if (p === '/stats' && m === 'POST') {
+    if (!fromApp(req, env) || !(await allowed(req, env, '/stats'))) return new Response(null, { status: 204 });
+    try { await Stats.record(env, req); } catch (e) {}
+    return new Response(null, { status: 204 });
+  }
   if (p === '/vapid' && m === 'GET') return json({ publicKey: env.VAPID_PUBLIC_KEY || '' });
   if (p === '/digest' && m === 'GET') {
     const id = (url.searchParams.get('id') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
@@ -739,6 +642,8 @@ async function route(req, env, url) {
   }
 
   if (p === '/status') return json(Object.assign(statusOf(env, !!(await adminPw(env))), { subscribers: env.KV ? await NL().count(env) : 0 }));
+  if (p === '/setup/stats') { const b = await readJSON(req, 1000).catch(() => ({})); return json(await Stats.report(env, b.days)); }
+  if (p === '/setup/stats/purge') return json(await Stats.purge(env, true));
   if (p === '/setup/password' && m === 'POST') {
     if (!env.KV) return json({ error: 'stockage KV non configuré' }, 501);
     const b = await readJSON(req, 2000), pw = String(b.password || '');
@@ -840,6 +745,7 @@ export default {
     else {
       ctx.waitUntil(buildBrief(env, false).catch(() => {}).then(() => buildDigest(env)).then(() => sendPushAll(env)));
       ctx.waitUntil(NL().cron(env, WORKER_URL(env), 'build'));
+      ctx.waitUntil(Stats.purge(env, false).catch(() => {}));      // effacement des visites de plus de 13 mois
     }
   }
 };

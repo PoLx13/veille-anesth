@@ -14,6 +14,12 @@ kv_namespaces = [
 ]
 
 # IA gratuite de Cloudflare (Workers AI) : quota gratuit quotidien, sans clé.
+# Statistiques de fréquentation anonymes (base D1 hébergée dans l'Union européenne)
+[[d1_databases]]
+binding = "DB"
+database_name = "dose-stats"
+database_id = "fbab1c80-049c-40a6-bdab-fb2d69789c6a"
+
 [ai]
 binding = "AI"
 

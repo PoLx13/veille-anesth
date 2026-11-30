@@ -349,6 +349,7 @@ h2 .rd:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .row.wrap{flex-wrap:wrap;overflow:visible}
 .selfoot{max-width:760px;margin:6px auto 30px;padding:14px 16px;border-radius:14px;background:var(--surface);border:1px solid var(--rule);color:var(--muted);font-size:calc(13px * var(--fs,1));text-align:center}.selfoot p{margin:0 0 10px}.selfoot .chip{margin:4px;color:var(--ink);background:transparent;border:1px solid var(--rule)}
 .nlform{display:flex;gap:8px;margin:6px 0}.nlform input{flex:1;min-width:0}
+.optline{display:flex;gap:10px;align-items:center;font-size:calc(15px * var(--fs,1));margin:4px 0}.optline input{width:20px;height:20px;accent-color:var(--teal)}
 .lookseg{display:flex;width:100%;margin:4px 0 10px}.lookseg button{flex:1;min-height:42px}.lookseg button[aria-pressed="true"]{background:var(--teal);color:var(--bg)}
 details.admin summary{cursor:pointer;font-size:calc(13px * var(--fs,1));opacity:.75;margin:6px 0}details.admin[open] summary{margin-bottom:8px}
 .mast img{display:block;width:100%;height:auto;max-height:56vh;object-fit:cover;object-position:50% 45%;
@@ -589,6 +590,11 @@ main{padding-bottom:90px}
       <p class="hint" id="nlState">Vous recevrez un e-mail pour confirmer. Désinscription en un clic dans chaque envoi.</p>
     </section>
     <section>
+      <h3>Statistiques anonymes</h3>
+      <label class="optline"><input type="checkbox" id="statsOpt" checked> Participer à la mesure d’audience anonyme</label>
+      <p class="hint">Aide à améliorer DOSE : durée des visites, fonctions utilisées, type d’appareil et ville approximative. Adresse IP tronquée, aucun contenu (ni recherches, ni questions), aucun service tiers ; conservation 13 mois. Décochez pour ne rien envoyer.</p>
+    </section>
+    <section>
       <h3>Notifications</h3>
       <p class="hint">Un message chaque matin avec le nombre de nouvelles publications, et celles qui touchent <strong>vos mots-clés</strong>. Sur iPhone, l’app doit être installée sur l’écran d’accueil.</p>
       <div class="btnrow"><button class="refresh" id="pushOn">Activer</button><button class="refresh" id="pushOff">Désactiver</button></div>
@@ -618,7 +624,7 @@ main{padding-bottom:90px}
 <div class="sheet" id="legal" role="dialog" aria-modal="true" aria-labelledby="legalTitle" hidden>
   <div class="panel legal">
     <div class="phead"><h2 id="legalTitle">Avertissement et conditions d’utilisation</h2><button class="refresh" data-close>Fermer</button></div>
-    <p class="hint">Dernière mise à jour : 29 novembre 2026</p>
+    <p class="hint">Dernière mise à jour : 30 novembre 2026</p>
     <h3>1. Objet</h3>
     <p>DOSE (« Daily Updates on Scientific Evidence ») est un outil personnel et gratuit de veille documentaire en anesthésie-réanimation, édité à titre privé et non commercial par Paul Amigo (ci-après « l’éditeur »). Il rassemble et présente des références publiées par des tiers (PubMed, Crossref, Europe PMC, Légifrance, sociétés savantes) ainsi que des contenus générés automatiquement.</p>
     <h3>2. Public visé</h3>
@@ -635,6 +641,7 @@ main{padding-bottom:90px}
     <p>Les publications, textes et sites tiers relèvent de la seule responsabilité de leurs auteurs et éditeurs. L’éditeur n’en contrôle ni l’exactitude, ni le contenu, ni la disponibilité.</p>
     <h3>8. Données</h3>
     <p>L’application ne collecte aucune donnée à des fins commerciales et ne contient aucun traceur publicitaire. Les préférences, notes et listes sont enregistrées sur l’appareil, et sur le serveur de l’éditeur uniquement si la synchronisation est activée. Les questions posées à l’assistant sont traitées par un service d’intelligence artificielle tiers : <b>ne saisissez jamais de donnée permettant d’identifier un patient</b>.</p>
+    <p><b>Mesure d’audience.</b> Pour améliorer l’application, l’éditeur mesure sa fréquentation de façon anonyme : identifiant aléatoire de l’appareil (renouvelé tous les 13 mois), durée des visites, fonctions utilisées (compteurs, sans aucun contenu saisi), type d’appareil, ville approximative et adresse IP tronquée. Ces données sont hébergées par Cloudflare dans l’Union européenne, consultables par l’éditeur seul, jamais cédées, et effacées après 13 mois. Vous pouvez refuser à tout moment dans les réglages (« Statistiques anonymes »). Inscription à la newsletter : l’adresse e-mail sert uniquement à l’envoi hebdomadaire ; désinscription par le lien présent dans chaque envoi.</p>
     <h3>9. Propriété intellectuelle</h3>
     <p>Le nom et le logo DOSE sont la propriété de Paul Amigo. Les titres et résumés d’articles restent la propriété de leurs auteurs et éditeurs.</p>
     <h3>10. Droit applicable</h3>
@@ -734,6 +741,6 @@ main{padding-bottom:90px}
   <p class="legal-copy">© 2026 Paul Amigo · DOSE · Daily Updates on Scientific Evidence</p>
 </footer>
 
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

@@ -743,6 +743,7 @@ $('#nlForm').addEventListener('submit', async e => {
   $('#nlBtn').disabled = true; st.textContent = 'Envoi en cours…';
   try {
     const d = await api('/newsletter/subscribe', { method: 'POST', body: { email } });
+    track('newsletter');
     st.textContent = d.pending === false ? 'Cette adresse est déjà inscrite.'
       : 'C’est presque fini : ouvrez l’e-mail envoyé à ' + email + ' et confirmez votre inscription (pensez aux courriers indésirables).';
     $('#nlEmail').value = '';
@@ -791,6 +792,7 @@ function bind(sel, cb) {
   }));
 }
 function setView(v) {
+  track('view:' + v);
   const wasReg = state.view === 'reg';
   state.view = v;
   if (v === 'feed' && wasReg) { load(false); return; }
@@ -805,7 +807,7 @@ function segBind(sel, attr, cb) {
   });
 }
 bind('#periods', v => {
-  state.days = +v; state.more = 0;
+  state.days = +v; state.more = 0; track('period:' + v);
   if (state.view === 'reg') { state.reg = null; state.regMsg = null; render(); } else load(false);
 });
 bind('#sources', v => { state.source = v; render(); });
@@ -1447,6 +1449,7 @@ function openChat() {
 async function sendChat(text) {
   text = (text || '').trim();
   if (!text || chatBusy) return;
+  track('chat');
   chatMsgs.push({ role: 'user', content: text.slice(0, 4000) });
   if (!hasServer()) {
     chatMsgs.push({ role: 'err', content: 'Morphée passe par votre serveur de veille : configurez-le dans les réglages (roue dentée).' });
@@ -1497,3 +1500,47 @@ if (hasServer() && cfg.syncCode) syncNow().then(changed => { if (changed) render
 updateRange();
 load(false);
 swConfig();
+
+/* ---------- Statistiques de fréquentation anonymes ----------
+   Envoyées au serveur DOSE uniquement (aucun service tiers) : identifiant aléatoire d'appareil (renouvelé après 13 mois),
+   durée de la visite (temps où l'app est à l'écran), fonctions utilisées (compteurs), type d'écran.
+   L'adresse IP est tronquée et la ville déduite par le serveur. Refus possible dans les réglages. */
+const ST = (() => {
+  const rid = () => { const b = crypto.getRandomValues(new Uint8Array(12)); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  let dev = store.get('veille:did', null);
+  if (!dev || !dev.id || Date.now() - (dev.at || 0) > 395 * 864e5) { dev = { id: rid(), at: Date.now() }; store.set('veille:did', dev); }
+  return { sid: rid(), did: dev.id, acts: {}, active: 0, since: document.visibilityState === 'visible' ? Date.now() : 0, last: 0 };
+})();
+function track(k) { if (cfg.noStats) return; ST.acts[k] = (ST.acts[k] || 0) + 1; }
+function statSend(force) {
+  if (cfg.noStats || !hasServer()) return;
+  const now = Date.now();
+  if (!force && now - ST.last < 60000) return;
+  ST.last = now;
+  const dur = Math.round((ST.active + (ST.since ? now - ST.since : 0)) / 1000);
+  const body = JSON.stringify({ sid: ST.sid, did: ST.did, dur, acts: ST.acts, w: innerWidth,
+    standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true });
+  try {
+    const blob = new Blob([body], { type: 'text/plain' });
+    if (!(navigator.sendBeacon && navigator.sendBeacon(cfg.server + '/stats', blob)))
+      fetch(cfg.server + '/stats', { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {});
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { if (ST.since) { ST.active += Date.now() - ST.since; ST.since = 0; } statSend(true); }
+  else { ST.since = Date.now(); }
+});
+addEventListener('pagehide', () => statSend(true));
+setInterval(() => { if (document.visibilityState === 'visible') statSend(false); }, 60000);
+setTimeout(() => statSend(true), 4000);
+// Ce que l'on compte (jamais le contenu : ni recherches, ni questions, ni articles)
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[target="_blank"]'); if (a) { track('act:link'); return; }
+  const b = e.target.closest('[data-act]'); if (b) { const k = b.dataset.act; track('act:' + (k === 'read' ? 'open' : k)); return; }
+  if (e.target.closest('[data-sel]')) track('more');
+  if (e.target.closest('#exportBtn')) track('export');
+  if (e.target.closest('#briefToggle')) track('brief');
+}, true);
+$('#q').addEventListener('change', () => track('search'));
+$('#statsOpt').checked = !cfg.noStats;
+$('#statsOpt').addEventListener('change', e => { cfg.noStats = !e.target.checked; saveCfg(); });
