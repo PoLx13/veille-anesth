@@ -46,7 +46,12 @@ const HIGH_EVIDENCE = '("guideline"[pt] OR "practice guideline"[pt] OR "consensu
 const MAJOR = /^(Anesthesiology|Br J Anaesth|Anesth Analg|Anaesthesia|Reg Anesth Pain Med|Can J Anaesth|Eur J Anaesthesiol|Anaesth Crit Care Pain Med|JAMA|N Engl J Med|Lancet|BMJ)\b/i;
 const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
 // Spécialités non pratiquées dans notre bloc : reléguées dans les sélections (point du jour, e-mail).
-const NOT_OUR_PRACTICE = /obstetric|cesarean|caesarean|labou?r (analgesia|epidural)|parturient|pregnan|postpartum|peripartum|cardiac surgery|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|surgery)|\btavi\b|\btavr\b|cardiothoracic|neurosurg|craniotomy|intracranial|subarachnoid ha?emorrhage|aneurysmal|spine surgery|spinal fusion|Obstet Anesth|Cardiothorac Vasc Anesth|Neurosurg Anesthesiol/i;
+// Spécialités non pratiquées dans notre bloc (obstétrique, cardiaque, thoracique, neurologique) :
+// exclues du point du jour. Même liste que dans app.js (SPECIALTIES).
+const NOT_OUR_PRACTICE = /obstetric|cesarean|caesarean|c-section|labou?r (analgesia|epidural)|epidural labou?r|parturient|pregnan|postpartum|post-partum|peripartum|pre-?eclampsia|vaginal delivery|\bmaternal\b|cardiac surgery|cardiac an(a)?esthesi|heart surgery|open[- ]heart|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|repair|surgery)|aortic valve|mitral valve|\btavi\b|\btavr\b|cardiothoracic|sternotomy|heart transplant|congenital heart|aortic (arch|dissection)|thoracic surgery|thoracic an(a)?esthesi|thoracotomy|thoracoscop|\bvats\b|\brats\b|lung (resection|cancer surgery|transplant)|lobectomy|pneumonectomy|segmentectomy|one[- ]lung ventilation|lung isolation|double[- ]lumen|o?esophagectomy|mediastin|neurosurg|neuroan(a)?esthes|craniotomy|intracranial (tumou?r|surgery|aneurysm)|brain tumou?r|glioma|subarachnoid ha?emorrhage|aneurysmal subarachnoid|deep brain stimulation|spine surgery|spinal fusion|endovascular thrombectomy|mechanical thrombectomy/i;
+// Revues de ces spécialités (testées sur le nom de la revue seulement).
+const NOT_OUR_JOURNAL = /Obstet|Gyn[a]?ecol|Matern|Perinat|Midwifery|Cardiothorac|Card Surg|Ann Thorac Surg|Thorac Surg|Thorac Dis|Thorac Oncol|J Thorac|Thorac Cardiovasc|Perfusion|Heart Surg|Neurosurg|Spine|Neurol Surg/i;
+const offPractice = (title, journal) => NOT_OUR_PRACTICE.test(title || '') || NOT_OUR_JOURNAL.test(journal || '');
 
 const DEFAULT_FEEDS = [{ name: 'SFAR', url: 'https://sfar.org/feed/' }];
 // Recherches Journal officiel : mots larges dans le TITRE, expressions précises dans tout le texte.
@@ -361,10 +366,11 @@ async function topPubmed(env, days, n) {
     const x = res[id] || {}, pt = (x.pubtype || []).join('|');
     const score = (/Guideline|Consensus/i.test(pt) ? 50 : /Meta-Analysis/i.test(pt) ? 40 : /Randomized Controlled Trial/i.test(pt) ? 30 : /Systematic Review/i.test(pt) ? 20 : 0) +
       (MAJOR.test(x.source || '') ? 15 : 0) + (kwRe && kwRe.test(x.title || '') ? 25 : 0) +
-      (NOT_OUR_PRACTICE.test((x.title || '') + ' ' + (x.source || '')) ? -60 : 0);
+      (offPractice(x.title, x.source) ? -60 : 0);
     const label = /Guideline|Consensus/i.test(pt) ? 'Recommandation' : /Meta-Analysis/i.test(pt) ? 'Méta-analyse' : /Randomized Controlled Trial/i.test(pt) ? 'Essai randomisé' : /Review/i.test(pt) ? 'Revue' : '';
-    return { id, title: strip(x.title).replace(/\.$/, ''), journal: x.source || '', date: x.pubdate || '', score, label };
-  }).filter(x => x.title).sort((a, b) => b.score - a.score).slice(0, n);
+    const off = offPractice(x.title, x.source);
+    return { id, title: strip(x.title).replace(/\.$/, ''), journal: x.source || '', date: x.pubdate || '', score, label, off };
+  }).filter(x => x.title && !x.off).sort((a, b) => b.score - a.score).slice(0, n);
 }
 
 /* ---------- Le point du jour (synthèse IA quotidienne) ---------- */

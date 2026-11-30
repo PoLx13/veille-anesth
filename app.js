@@ -63,10 +63,30 @@ const TOPICS = [
   ['pedia', 'Pédiatrie', /pediatric|paediatric|children|\bchild\b|infant|neonat|newborn|adolescen/i],
   ['icu', 'Réanimation', /intensive care|\bicu\b|critically ill|sepsis|\bards\b|cardiac arrest|resuscitation|mechanical ventilation|\bshock\b/i]
 ];
-/* Spécialités non pratiquées dans notre bloc : pas d'onglet, et reléguées en bas du tri « Pertinents ».
-   Modifier cette expression pour changer la liste. */
-const NOT_OUR_PRACTICE = /obstetric|cesarean|caesarean|labou?r (analgesia|epidural)|parturient|pregnan|postpartum|peripartum|cardiac surgery|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|surgery)|\btavi\b|\btavr\b|cardiothoracic|neurosurg|craniotomy|intracranial|subarachnoid ha?emorrhage|aneurysmal|spine surgery|spinal fusion/i;
-const notOurs = it => NOT_OUR_PRACTICE.test(it.title + ' ' + it.journal) || /Obstet Anesth|Cardiothorac Vasc Anesth|Neurosurg Anesthesiol/i.test(it.journal);
+/* Spécialités non pratiquées dans notre bloc : masquables (filtre « Hors pratique »),
+   et reléguées en bas du tri « Pertinents » quand elles sont affichées.
+   Détection sur le titre et la revue (pas le résumé, pour éviter les faux positifs
+   du type « les femmes enceintes étaient exclues »). Modifier ces expressions pour changer la liste. */
+const SPECIALTIES = [
+  ['obst', 'Obstétrique',
+    /obstetric|cesarean|caesarean|c-section|labou?r (analgesia|epidural)|epidural labou?r|parturient|pregnan|postpartum|post-partum|peripartum|pre-?eclampsia|vaginal delivery|\bmaternal\b/i,
+    /Obstet|Gyn[a]?ecol|Matern|Perinat|Midwifery/i],
+  ['cardio', 'Cardiaque',
+    /cardiac surgery|cardiac an(a)?esthesi|heart surgery|open[- ]heart|cardiopulmonary bypass|\bcabg\b|coronary artery bypass|valve (replacement|repair|surgery)|aortic valve|mitral valve|\btavi\b|\btavr\b|cardiothoracic|sternotomy|heart transplant|congenital heart|aortic (arch|dissection)/i,
+    /Cardiothorac|Card Surg|Ann Thorac Surg|Thorac Cardiovasc|Perfusion|Heart Surg/i],
+  ['thorax', 'Thoracique',
+    /thoracic surgery|thoracic an(a)?esthesi|thoracotomy|thoracoscop|\bvats\b|\brats\b|lung (resection|cancer surgery|transplant)|lobectomy|pneumonectomy|segmentectomy|one[- ]lung ventilation|lung isolation|double[- ]lumen|o?esophagectomy|mediastin/i,
+    /Thorac Surg|Thorac Dis|Thorac Oncol|J Thorac|Thorac Cardiovasc|Eur J Cardiothorac/i],
+  ['neuro', 'Neurologique',
+    /neurosurg|neuroan(a)?esthes|craniotomy|intracranial (tumou?r|surgery|aneurysm)|brain tumou?r|glioma|subarachnoid ha?emorrhage|aneurysmal subarachnoid|deep brain stimulation|spine surgery|spinal fusion|endovascular thrombectomy|mechanical thrombectomy/i,
+    /Neurosurg|Neurosurgery|Spine|Neurol Surg/i]
+];
+const SPEC_LABEL = Object.fromEntries(SPECIALTIES.map(x => [x[0], x[1]]));
+const specsOf = it => SPECIALTIES.filter(([, , re, jr]) => re.test(it.title || '') || jr.test(it.journal || '')).map(x => x[0]);
+const notOurs = it => (it._spec || specsOf(it)).length > 0;
+// Masquées : choix enregistré par appareil ; par défaut les quatre spécialités.
+const hiddenSpecs = () => Array.isArray(cfg.hideSpecs) ? cfg.hideSpecs : SPECIALTIES.map(x => x[0]);
+const isHiddenSpec = it => state.hideOff ? false : (it._spec || []).some(k => hiddenSpecs().includes(k));
 const TOPIC_LABEL = Object.fromEntries(TOPICS.map(t => [t[0], t[1]]));
 TOPIC_LABEL.other = 'Autres';
 
@@ -527,9 +547,9 @@ const ST_LABEL = { todo: 'À lire', again: 'À relire', done: 'Lu' };
 // recalculé seulement si l'article ou la liste des mots-clés change.
 let prepVer = 0;
 function prep(it) {
-  const v = prepVer + '|' + cfg.keywords.join('|');
+  const v = 's2|' + prepVer + '|' + cfg.keywords.join('|');
   if (it._pv === v) return;
-  it._topics = topicsOf(it); it._kind = kindOf(it); it._lv = levelOf(it); it._n = nOf(it); it._kw = watchHits(it);
+  it._topics = topicsOf(it); it._kind = kindOf(it); it._lv = levelOf(it); it._n = nOf(it); it._kw = watchHits(it); it._spec = specsOf(it);
   it._pv = v;
 }
 function absBlock(it, i, open) {
@@ -601,8 +621,12 @@ function render(notice) {
   pool.forEach(prep);
   const q = norm(state.q.trim());
   const srcOk = it => state.source === 'all' || (state.source === 'fr' ? isFr(it) : state.source === 'watch' ? it._kw.length > 0 : it.src.includes(state.source));
-  const base = pool.filter(it => srcOk(it) && (state.type === 'all' || it._kind[state.type]) && matches(it, q) &&
+  const pre = pool.filter(it => srcOk(it) && (state.type === 'all' || it._kind[state.type]) && matches(it, q) &&
     (!favMode || state.favSt === 'all' || (favs.get(keyOf(it)).st || 'todo') === state.favSt));
+  // Spécialités hors pratique : masquées dans le fil (jamais dans « À lire »)
+  const base = favMode ? pre : pre.filter(it => !isHiddenSpec(it));
+  const nHidden = pre.length - base.length;
+  drawSpecBar(favMode, nHidden);
   renderTabs(base);
   requestAnimationFrame(updateScrollers);
   let items = base.filter(it => state.topic === 'all' || it._topics.includes(state.topic));
@@ -630,6 +654,36 @@ function render(notice) {
   queueTitles(items.map(it => it.title));
   requestAnimationFrame(updateScrollers);
 }
+
+/* ---------- Filtre « Hors pratique » ---------- */
+function drawSpecBar(favMode, nHidden) {
+  const bar = $('#specBar'); if (!bar) return;
+  const list = hiddenSpecs();
+  bar.hidden = favMode || !list.length;
+  if (bar.hidden) return;
+  const names = list.map(k => SPEC_LABEL[k]).join(', ').toLowerCase();
+  bar.innerHTML = state.hideOff
+    ? '<span>Spécialités hors pratique affichées (' + names + ').</span><button class="chip" data-spec="on" aria-pressed="false">Les masquer</button>'
+    : '<span>' + (nHidden ? nHidden + (nHidden > 1 ? ' articles masqués' : ' article masqué') : 'Masqué') + ' : ' + names + '.</span>' +
+      '<button class="chip" data-spec="off" aria-pressed="true">Afficher</button>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('#specBar [data-spec]'); if (!b) return;
+  state.hideOff = b.dataset.spec === 'off'; render();
+});
+function drawSpecSettings() {
+  const box = $('#specSet'); if (!box) return;
+  const list = hiddenSpecs();
+  box.innerHTML = SPECIALTIES.map(([k, l]) =>
+    '<button class="chip" data-spec-k="' + k + '" aria-pressed="' + list.includes(k) + '">' + l + '</button>').join('');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('#specSet [data-spec-k]'); if (!b) return;
+  const set = new Set(hiddenSpecs()), k = b.dataset.specK;
+  set.has(k) ? set.delete(k) : set.add(k);
+  cfg.hideSpecs = SPECIALTIES.map(x => x[0]).filter(x => set.has(x)); saveCfg();
+  state.hideOff = false; drawSpecSettings(); render();
+});
 
 /* ---------- Interactions ---------- */
 function bind(sel, cb) {
@@ -820,7 +874,7 @@ function drawKw() {
     : '<span class="hint">Aucun mot-clé pour l’instant.</span>';
 }
 function openSettings() {
-  drawKw();
+  drawKw(); drawSpecSettings();
   $('#ncbiKey').value = cfg.ncbiKey; $('#srvUrl').value = cfg.server; $('#srvToken').value = cfg.token; $('#syncCode').value = cfg.syncCode;
   $('#srvState').textContent = 'Connecté au serveur DOSE : point du jour, réglementation, IA et notifications actifs, rien à configurer.' +
     (cfg.token ? ' (Mode administrateur.)' : '');
