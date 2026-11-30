@@ -170,9 +170,8 @@ export function makeNewsletter(H) {
   const LEVEL_COLOR = { 'Recommandation': '#7A4BD1', 'Méta-analyse': '#1E7A46', 'Revue systématique': '#1E7A46', 'Essai randomisé': '#0E6E6A',
     'Observationnel': '#8A6A12', 'Étude clinique': '#56676B' };
   /* Deux mises en page :
-     - « lettre » (par défaut) : ressemble à un message professionnel écrit à la main — peu d'images, un seul lien
-       par étude, pas de boutons ni de texte caché. Gmail classe moins souvent ce type de message dans « Promotions ».
-     - « riche » (NL_STYLE = riche) : bannière, miniatures et boutons, plus visuelle mais plus souvent classée « Promotions ». */
+     - « riche » (par défaut) : bannière, miniatures, badges et boutons, aux couleurs de l'app.
+     - « lettre » (NL_STYLE = lettre) : message sobre, peu d'images, un seul lien par étude. */
   function renderLetter(env, issue, opts) {
     const app = APP(env), e = escHtml;
     const from = new Date(issue.from + 'T12:00:00'), to = new Date(issue.to + 'T12:00:00');
@@ -211,7 +210,7 @@ export function makeNewsletter(H) {
 </table></td></tr></table></body></html>`;
   }
   function renderEmail(env, issue, opts) {
-    if (String(env.NL_STYLE || 'lettre').toLowerCase() !== 'riche') return renderLetter(env, issue, opts);
+    if (String(env.NL_STYLE || 'riche').toLowerCase() === 'lettre') return renderLetter(env, issue, opts);
     const app = APP(env), e = escHtml;
     const from = new Date(issue.from + 'T12:00:00'), to = new Date(issue.to + 'T12:00:00');
     const span = 'Semaine du ' + frDate(from) + ' au ' + frDate(to, true);
@@ -309,7 +308,7 @@ export function makeNewsletter(H) {
     if (msgs.length === 1) return api('https://api.resend.com/emails', auth, one(msgs[0]));
     for (let i = 0; i < msgs.length; i += 100) await api('https://api.resend.com/emails/batch', auth, msgs.slice(i, i + 100).map(one));
   }
-  const subject = issue => 'Veille anesthésie de la semaine : ' + issue.items.length + ' étude' + (issue.items.length > 1 ? 's' : '') + ' pour le bloc';
+  const subject = issue => 'DOSE · ' + issue.items.length + ' études pour le bloc cette semaine';
   function message(env, origin, issue, sub) {
     const unsub = origin + '/newsletter/unsubscribe?id=' + sub.id + '&t=' + sub.u;
     return { to: sub.email, subject: subject(issue), html: renderEmail(env, issue, { unsub }), text: renderText(issue, unsub),

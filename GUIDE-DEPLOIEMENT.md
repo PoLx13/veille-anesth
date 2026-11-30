@@ -104,7 +104,7 @@ La sélection est préparée le lundi vers 7 h 30, puis envoyée à 9 h.
 - Bouton **Quota gratuit utilisé** sur la page `/setup` : inscrits, envois du jour et du mois.
 
 **Boîte principale plutôt que « Promotions » (Gmail).** Le classement est décidé par Gmail, rien ne le garantit. Pour mettre toutes les chances de son côté :
-- mise en page « lettre » par défaut : message sobre, peu d’images, un seul lien par étude, pas de boutons ni de texte caché, objet simple (variable `NL_STYLE = riche` pour revenir à la version avec bannière et boutons) ;
+- mise en page visuelle par défaut (bannière, miniatures, boutons) ; une version « lettre » plus sobre existe (variable `NL_STYLE = lettre`), mais elle n’a pas évité « Promotions » lors de nos essais ;
 - l’e-mail de confirmation demande d’ajouter l’expéditeur aux contacts : les messages d’un contact arrivent en principe dans « Principale » ;
 - si un message arrive dans « Promotions », le faire glisser vers « Principale » et accepter quand Gmail propose de le faire pour les suivants.
 
