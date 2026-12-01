@@ -49,10 +49,10 @@ On te donne UNE étude (titre, revue, type, résumé). Réponds UNIQUEMENT par u
  "resume": "2 phrases au plus : question posée et résultat principal, avec les chiffres clés exactement comme dans le résumé",
  "a_retenir": "1 phrase concrète pour la pratique au bloc ou en SSPI ; si l'étude ne permet pas de conclure, le dire",
  "limites": "1 courte phrase sur la principale limite (monocentrique, faible effectif, critère de substitution, population particulière…)"}
-Règles impératives : n'utilise QUE les informations du résumé fourni, n'invente aucun chiffre ni résultat ; conserve unités et statistiques (virgule décimale française, « IC à 95 % ») ; DCI françaises (noradrénaline, kétamine, dexmédétomidine, ropivacaïne…) ; termes consacrés (SSPI, NVPO, rachianesthésie, curarisation résiduelle, ALR) ; style professionnel, précis, sans emphase ; pas de Markdown.`;
+Règles impératives : n'utilise QUE les informations du résumé fourni, n'invente aucun chiffre, résultat, étude ni référence (chaque chiffre doit figurer mot pour mot dans le résumé) ; conserve unités et statistiques (virgule décimale française, « IC à 95 % ») ; DCI françaises (noradrénaline, kétamine, dexmédétomidine, ropivacaïne…) ; termes consacrés (SSPI, NVPO, rachianesthésie, curarisation résiduelle, ALR) ; style professionnel, précis, sans emphase ; pas de Markdown.`;
 
 export function makeNewsletter(H) {
-  const { euPost, eu, strip, llm, aiReady, offPractice, PUBMED_TERM, MAJOR, json, page, sha, escHtml } = H;
+  const { euPost, eu, strip, llm, llmChecked, aiReady, offPractice, PUBMED_TERM, MAJOR, json, page, sha, escHtml } = H;
   const APP = env => (env.APP_URL || 'https://polx13.github.io/veille-anesth/').replace(/\/?$/, '/');
   // Service d'envoi : Resend (clé RESEND_API_KEY) ou Brevo (clé BREVO_API_KEY), tous deux gratuits dans ces limites.
   const provider = env => env.RESEND_API_KEY ? 'resend' : env.BREVO_API_KEY ? 'brevo' : null;
@@ -120,7 +120,10 @@ export function makeNewsletter(H) {
   /* ---------- 2. Lecture par l'IA et choix final ---------- */
   async function analyse(env, c, abs) {
     const user = 'Titre : ' + c.title + '\nRevue : ' + c.journal + (c.level ? '\nType : ' + c.level : '') + '\nRésumé : ' + abs.slice(0, 3500);
-    const raw = await llm(env, NL_SYSTEM, user, 650);
+    // Chiffres du titre, du design, du résumé, du point à retenir et de la limite : tous présents dans le résumé de l'étude
+    const pick = r => { try { const o = JSON.parse(r.slice(r.indexOf('{'), r.lastIndexOf('}') + 1)); return [o.titre, o.design, o.resume, o.a_retenir, o.limites].join(' '); } catch (e) { return r; } };
+    const raw = await llmChecked(env, NL_SYSTEM, user, 650, c.title + '\n' + abs, pick);
+    if (!raw) throw new Error('analyse non vérifiable');            // l'étude n'est pas retenue plutôt que d'afficher un chiffre douteux
     const j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
     const clean = v => strip(String(v || '')).slice(0, 600);
     return { pertinence: Math.max(0, Math.min(10, Math.round(+j.pertinence || 0))), titre: clean(j.titre) || c.title,

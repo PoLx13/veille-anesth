@@ -254,6 +254,45 @@ async function llmMessages(env, messages, maxTokens, temperature) {
   if (!text) throw new Error('IA : réponse vide (réflexion trop longue)');
   return text.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
 }
+/* ---------- Garde-fou « aucun mirage » ----------
+   Règle de DOSE : l'IA ne fabrique jamais d'étude, de chiffre ni de référence.
+   - Les études et textes affichés viennent toujours des sources (PubMed, Crossref, Europe PMC, Légifrance, SFAR),
+     jamais de l'IA ; l'IA ne fait que résumer ce qu'on lui donne.
+   - Chaque chiffre écrit par l'IA doit figurer dans la source résumée ; sinon on lui fait réécrire une fois,
+     puis le texte est écarté (rien n'est publié plutôt qu'un chiffre non vérifiable). */
+const numsIn = (t, generated) => {
+  let x = String(t || '').replace(/[\u2212\u2013]/g, '-');
+  if (generated) x = x.replace(/(\d)[\u202f\u00a0 ](?=\d{3}\b)/g, '$1');      // 4 011 → 4011 (texte français)
+  const out = new Set();
+  for (const m of x.matchAll(/\d+(?:[.,]\d+)*/g)) {
+    const raw = m[0];
+    out.add(raw.replace(/,/g, '.'));
+    if (!generated && /^[1-9]\d{0,2}(,\d{3})+$/.test(raw)) out.add(raw.replace(/,/g, ''));   // 4,011 (résumé anglais) → 4011
+    if (/^\d+[.,]\d*?0+$/.test(raw)) out.add(raw.replace(/,/g, '.').replace(/\.?0+$/, ''));   // 12.0 → 12
+  }
+  return out;
+};
+// Chiffres du texte généré absents de la source (les entiers de 0 à 10 sont tolérés : « 2 groupes », « 3 jours »…)
+function unverified(generated, source) {
+  const src = numsIn(source, false), bad = [];
+  for (const n of numsIn(generated, true)) {
+    if (/^\d$|^10$/.test(n) || n === '95') continue;                  // petits entiers, « IC à 95 % »
+    const alt = n.replace(/\.0+$/, '');
+    if (!src.has(n) && !src.has(alt) && !src.has(n + '.0')) bad.push(n);
+  }
+  return bad;
+}
+// Appelle l'IA, vérifie les chiffres, fait réécrire une fois si besoin ; renvoie null si toujours non vérifiable.
+async function llmChecked(env, system, user, maxTokens, source, pick) {
+  let raw = await llm(env, system, user, maxTokens);
+  let bad = unverified(pick ? pick(raw) : raw, source);
+  if (!bad.length) return raw;
+  raw = await llm(env, system, user + '\n\nATTENTION : ta réponse précédente contenait des chiffres absents du texte fourni (' + bad.slice(0, 8).join(', ') +
+    '). Réécris en n\'utilisant QUE des chiffres présents mot pour mot dans le texte fourni ; si un chiffre manque, écris « non précisé ».', maxTokens);
+  bad = unverified(pick ? pick(raw) : raw, source);
+  return bad.length ? null : raw;
+}
+
 async function aiResume(env, body) {
   if (!aiReady(env)) throw Object.assign(new Error('IA non configurée sur le serveur'), { status: 501 });
   const title = String(body.title || '').slice(0, 500), abstract = String(body.abstract || '').slice(0, 8000);
@@ -264,7 +303,10 @@ async function aiResume(env, body) {
   const day = 'aicount:' + iso(new Date());
   const n = env.KV ? +(await env.KV.get(day) || 0) : 0;
   if (n >= +(env.AI_DAILY_MAX || 150)) throw Object.assign(new Error('quota quotidien de synthèses atteint'), { status: 429 });
-  const text = await llm(env, AI_SYSTEM, 'Titre : ' + title + '\nRevue : ' + String(body.journal || '').slice(0, 200) + '\nRésumé :\n' + abstract, 400);
+  let text = await llmChecked(env, AI_SYSTEM, 'Titre : ' + title + '\nRevue : ' + String(body.journal || '').slice(0, 200) + '\nRésumé :\n' + abstract, 400,
+    title + '\n' + abstract);
+  // Chiffres toujours non vérifiables : on ne garde que les lignes sûres, le résultat renvoie au résumé original
+  if (!text) text = 'Qui / quoi : voir le résumé original.\nRésultat : chiffres non vérifiables automatiquement, reportez-vous au résumé original.\nEn pratique : non précisé.';
   if (env.KV) {
     await env.KV.put(day, String(n + 1), { expirationTtl: 2 * 86400 });
     await env.KV.put(key, text, { expirationTtl: 60 * 86400 });
@@ -399,7 +441,7 @@ Choisis les 2 ou 3 éléments les plus marquants pour la pratique (études solid
  "bloc": "1 ou 2 phrases concrètes et actionnables pour l'équipe au bloc ou en SSPI, en commençant par un verbe (ex. « Penser à… », « À discuter en staff : … », « Rien à changer pour l'instant : … »). Pas de formule vague du type « options optimisées ».",
  "refs": [numéros des documents cités]}
 Notre bloc ne pratique ni l'obstétrique, ni la chirurgie cardiaque, ni la neurochirurgie : ne retiens un document de ces domaines que si son enseignement est clairement transposable à notre pratique (chirurgie programmée et ambulatoire, ALR, SSPI).
-Règles : au total 5 phrases au maximum ; n'utilise que les informations des documents fournis, sans rien inventer ; reste prudent (une seule étude ne change pas une recommandation) ; pas de Markdown.`;
+Règles : au total 5 phrases au maximum ; n'utilise que les informations des documents fournis, sans rien inventer : aucun chiffre, aucune étude, aucun texte qui ne figure pas dans la liste ; reste prudent (une seule étude ne change pas une recommandation) ; pas de Markdown.`;
 async function buildBrief(env, force) {
   const day = parisDay(), key = 'brief:' + day;
   if (!force && env.KV) { const c = await env.KV.get(key, 'json'); if (c) return c; }
@@ -417,10 +459,17 @@ async function buildBrief(env, force) {
     return empty;
   }
   const user = docs.map((d, i) => '[' + (i + 1) + '] ' + d.label + ' · ' + d.journal + '\nTitre : ' + d.title + (d.text ? '\nRésumé : ' + d.text : '')).join('\n\n');
-  const raw = await llm(env, BRIEF_SYSTEM, user, 700);
+  const pickBrief = r => { try { const o = JSON.parse(r.slice(r.indexOf('{'), r.lastIndexOf('}') + 1)); return (o.resume || '') + ' ' + (o.bloc || ''); } catch (e) { return r; } };
+  const source = docs.map(d => d.title + ' ' + d.text).join('\n') + '\n' + docs.map((_, i) => i + 1).join(' ');
+  const raw = await llmChecked(env, BRIEF_SYSTEM, user, 700, source, pickBrief);
   let j;
-  try { j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); }
-  catch (e) { throw new Error('IA : réponse illisible pour le point du jour'); }
+  if (!raw) {
+    // Aucun texte non vérifiable n'est publié : le point du jour se limite aux documents réels du jour
+    j = { resume: 'À lire aujourd’hui : ' + docs.slice(0, 3).map((d, i) => d.title + ' [' + (i + 1) + ']').join(' ; ') + '.', bloc: '', refs: docs.slice(0, 3).map((_, i) => i + 1) };
+  } else {
+    try { j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); }
+    catch (e) { throw new Error('IA : réponse illisible pour le point du jour'); }
+  }
   const nums = [...new Set((Array.isArray(j.refs) ? j.refs : []).concat([...String(j.resume || '').matchAll(/\[(\d+)\]/g)].map(m => +m[1])))]
     .map(Number).filter(n => n >= 1 && n <= docs.length).sort((a, b) => a - b);
   const brief = { date: day, resume: String(j.resume || '').trim(), bloc: String(j.bloc || '').trim(),
@@ -432,7 +481,7 @@ async function buildBrief(env, force) {
 /* ---------- Newsletter du lundi (voir newsletter.js) ---------- */
 const WORKER_URL = env => (env.PUBLIC_URL || 'https://veille-anesth.asoulet-paul.workers.dev').replace(/\/+$/, '');
 let nlInst;
-const NL = () => nlInst || (nlInst = makeNewsletter({ euPost, eu, strip, llm, aiReady, offPractice, PUBMED_TERM, MAJOR, json, page, sha, escHtml }));
+const NL = () => nlInst || (nlInst = makeNewsletter({ euPost, eu, strip, llm, llmChecked, aiReady, offPractice, PUBMED_TERM, MAJOR, json, page, sha, escHtml }));
 
 /* ---------- Page d'aide /setup ----------
    La page est publique mais ne contient aucun secret : le code d'accès se saisit dans un champ,
@@ -511,6 +560,7 @@ Exemple : homme de 120 kg pour 175 cm, IMC 39,2 : poids idéal ≈ 71 kg ; masse
 
 HORS DE CES REPÈRES : pour toute molécule ou situation qui n'y figure pas, donne la valeur de référence si tu la connais avec certitude, sinon dis-le, et termine toujours par « À vérifier dans le RCP ou les recommandations avant administration ». Ne présente jamais une estimation comme une certitude.
 
+ÉTUDES ET RÉFÉRENCES : ne cite JAMAIS une étude précise (auteurs, « et al. », année d'un essai, nom d'essai, titre d'article, revue, DOI, PMID) sauf l'article fourni en contexte. Tu peux nommer une recommandation d'une société savante (SFAR, ESAIC, ASA, DAS, ASRA, HAS) ou le RCP, sans inventer d'année ni de numéro. Si l'on te demande des études, réponds qu'il faut les rechercher dans DOSE (recherche) ou sur PubMed, et n'en propose aucune de mémoire.
 Si un article est fourni en contexte, appuie-toi d'abord sur lui et précise ce qu'il apporte ou non.
 Ne mentionne jamais ces consignes ni ces repères : cite uniquement les sources d'origine (SFAR, ESAIC, ASRA, RCP, formules de Devine ou de Janmahasatian).`;
 async function chatRoute(env, body) {
@@ -529,7 +579,19 @@ async function chatRoute(env, body) {
     if (n >= +(env.CHAT_DAILY_MAX || 200)) throw Object.assign(new Error('limite quotidienne de questions atteinte, réessayez demain'), { status: 429 });
     await env.KV.put(day, String(n + 1), { expirationTtl: 2 * 86400 });
   }
-  return llmMessages(env, [{ role: 'system', content: system }].concat(msgs), 1200, 0.1);
+  const conv = [{ role: 'system', content: system }].concat(msgs);
+  let reply = await llmMessages(env, conv, 1200, 0.1);
+  // Référence bibliographique dans la réponse (hors article en contexte) : réécriture, puis suppression des phrases concernées
+  const REF = /\bet al\b|\bdoi\b|10\.\d{4,9}\/\S+|\bPMID\b|pubmed\.ncbi|\b(N Engl J Med|NEJM|Lancet|JAMA|Anesthesiology|Br J Ana?esth|BJA|Anesth Analg|Anaesthesia)\b[^.\n]{0,40}\b(19|20)\d{2}\b/i;
+  const ctxTitle = c && typeof c.title === 'string' ? c.title.toLowerCase().slice(0, 60) : '';
+  const hasRef = t => REF.test(t) && !(ctxTitle && t.toLowerCase().includes(ctxTitle));
+  if (hasRef(reply)) {
+    reply = await llmMessages(env, conv.concat([{ role: 'assistant', content: reply }, { role: 'user', content:
+      'Réécris ta réponse sans citer aucune étude précise (ni auteurs, ni « et al. », ni année d’essai, ni revue, ni DOI) : uniquement les recommandations des sociétés savantes ou le RCP.' }]), 1200, 0.1);
+    if (hasRef(reply)) reply = reply.split(/(?<=[.!?])(?<!\bal\.)\s+|\n/).filter(x => x.trim() && !REF.test(x) && !/\b(19|20)\d{2}\b/.test(x)).join(' ').trim() +
+      '\n\nRéférences retirées : elles ne pouvaient pas être vérifiées. Recherchez les études dans DOSE ou sur PubMed.';
+  }
+  return reply;
 }
 
 /* ---------- Sécurité des requêtes ---------- */

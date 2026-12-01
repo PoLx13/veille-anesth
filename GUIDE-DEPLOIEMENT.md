@@ -144,6 +144,12 @@ Page `/setup` → onglet **Statistiques** : visiteurs (appareils distincts), vis
 - Conçu pour l'exemption de consentement de la CNIL (mesure d'audience) : identifiant aléatoire d'appareil renouvelé tous les 13 mois, IP tronquée (dernier octet masqué), ville déduite par Cloudflare, aucun contenu saisi (ni recherche, ni question), aucun service tiers, effacement automatique après 13 mois, information dans l'avertissement de l'app.
 - Bouton **Effacer toutes les statistiques** dans l'onglet Sécurité.
 
+### Règle « aucun mirage »
+
+DOSE n'affiche jamais une étude ou un texte réglementaire produit par l'IA : publications et réglementation viennent toujours des sources (PubMed, Crossref, Europe PMC, Légifrance, SFAR), avec leur lien d'origine. L'IA se limite à résumer ce qu'on lui fournit, sous contrôle :
+- **chiffres vérifiés** : chaque chiffre écrit par l'IA (point du jour, « L'essentiel », newsletter) doit figurer dans le texte source ; sinon l'IA réécrit une fois, puis le texte est écarté (« L'essentiel » renvoie au résumé original, le point du jour se limite à la liste des documents du jour, l'étude n'entre pas dans la newsletter) ;
+- **Morphée** ne cite aucune étude de mémoire (auteurs, « et al. », année d'essai, revue, DOI) : seulement les sociétés savantes et le RCP ; une référence détectée est réécrite, puis retirée avec un avertissement.
+
 ## Sécurité
 - **Fonctions ouvertes à tous les utilisateurs de l'app**, sans code : point du jour, réglementation, « L'essentiel », Morphée, traduction, notifications, synchronisation et inscription à la newsletter.
 - **Newsletter** : inscription confirmée par e-mail (une demande par adresse et par heure au plus), validation par un bouton (les antivirus de messagerie qui ouvrent les liens ne valident rien), désinscription en un clic. Les adresses ne sont stockées que dans le KV du Worker. Le serveur les réserve à l'app publiée : une demande venue d'un autre site est refusée.
